@@ -1,0 +1,84 @@
+# StayAwake English (US) Localization
+app.name=StayAwake
+
+status.inactive=Inactive
+status.active.toggle=Active (Manual Toggle)
+status.active.timer=Active (Timer: {0})
+status.active.process=Active (Process: {0} [{1}])
+
+tray.tooltip.inactive=StayAwake - Inactive
+tray.tooltip.toggle=StayAwake - Active (Manual)
+tray.tooltip.timer=StayAwake - Timer ({0} left)
+tray.tooltip.process=StayAwake - Watching {0} (PID {1})
+
+tray.menu.status=Status: {0}
+tray.menu.toggle.enable=Keep Awake (ON)
+tray.menu.toggle.disable=Allow Sleep (OFF)
+tray.menu.timer=Timer Mode
+tray.menu.timer.30m=30 Minutes
+tray.menu.timer.1h=1 Hour
+tray.menu.timer.2h=2 Hours
+tray.menu.timer.custom=Custom Duration...
+tray.menu.process=Watch Process...
+tray.menu.settings=Settings & Status...
+tray.menu.exit=Exit
+
+dialog.timer.title=Custom Timer
+dialog.timer.prompt=Enter duration in minutes (1 - 1440):
+dialog.timer.invalid=Please enter a valid number between 1 and 1440.
+
+dialog.process.title=Select Process to Watch
+dialog.process.search=Filter by name or PID:
+dialog.process.refresh=Refresh
+dialog.process.select=Watch Selected
+dialog.process.cancel=Cancel
+dialog.process.col.pid=PID
+dialog.process.col.name=Process Name
+dialog.process.col.command=Command Path
+dialog.process.none_selected=Please select a process first.
+
+dialog.battery.warn.title=Low Battery Warning
+dialog.battery.warn.message=Battery is at {0}% (threshold: {1}%) and unplugged. Keep awake anyway?
+
+notify.battery.safeguard.title=Battery Safeguard Activated
+notify.battery.safeguard.body=Battery dropped to {0}% (threshold {1}%). StayAwake has been disabled.
+notify.battery.blocked.title=Activation Blocked (Low Battery)
+notify.battery.blocked.body=Battery is at {0}% (threshold {1}%) without AC power.
+notify.timer.expired.title=Timer Completed
+notify.timer.expired.body=StayAwake timer has finished. Normal sleep settings restored.
+notify.process.exited.title=Watched Process Exited
+notify.process.exited.body=Process {0} (PID {1}) ended. StayAwake has been disabled.
+
+settings.title=StayAwake Settings
+settings.tab.general=General
+settings.tab.battery=Battery Safeguard
+settings.tab.status=Live Status
+
+settings.status.state=Current Mode:
+settings.status.battery=Battery Status:
+settings.status.battery.none=No battery detected (AC / Desktop)
+settings.status.battery.ac={0}% (AC Connected)
+settings.status.battery.discharging={0}% (On Battery)
+settings.status.hotkey=Active Hotkey:
+
+settings.general.theme=Theme:
+settings.general.language=Language:
+settings.general.hotkey=Global Toggle Hotkey:
+settings.general.hotkey.capture=Capture Key...
+settings.general.hotkey.listening=Press key combo...
+settings.general.default_timer=Default Timer (min):
+settings.general.autostart=Launch automatically at system startup
+settings.general.autostart.failed=Failed to update OS startup entry. Check permissions or run from packaged JAR.
+
+settings.battery.enable=Enable battery safeguard
+settings.battery.threshold=Disable threshold: {0}%
+settings.battery.block_reactivation=Automatically block manual activation below threshold
+settings.battery.not_available=Battery hardware was not detected on this device. Safeguard is bypassed automatically.
+
+settings.btn.save=Apply & Save
+settings.btn.close=Close
+settings.btn.deactivate=Deactivate Now
+settings.saved.message=Settings saved.
+
+error.tray.unsupported.title=System Tray Unsupported
+error.tray.unsupported.body=SystemTray is not supported in this desktop environment.
