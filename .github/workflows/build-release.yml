@@ -1,0 +1,181 @@
+name: Build Fat JAR, Binaries & Installers
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-jar:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      jpackage_version: ${{ steps.meta.outputs.jpackage_version }}
+      jar_name: ${{ steps.meta.outputs.jar_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Shadow JAR
+        run: ./gradlew clean shadowJar
+
+      - name: Extract Version Metadata
+        id: meta
+        run: |
+          JAR_PATH=$(ls build/libs/StayAwake-*-all.jar | head -n 1)
+          JAR_NAME=$(basename "$JAR_PATH")
+          VERSION=$(echo "$JAR_NAME" | sed -E 's/StayAwake-(.+)-all\.jar/\1/')
+          JPACKAGE_VER=$(echo "$VERSION" | sed -E 's/[^0-9.].*//')
+          echo "jar_name=$JAR_NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "jpackage_version=$JPACKAGE_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Fat JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fat-jar
+          path: build/libs/StayAwake-*-all.jar
+
+  build-native:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: build-jar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-latest
+            target: macos-arm64
+          - os: ubuntu-latest
+            target: linux-x64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Download Fat JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: fat-jar
+          path: jpackage-input
+
+      - name: Install Linux Packaging Tools (.deb & .rpm)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm
+
+      - name: Ensure WiX Toolset on PATH (Windows .msi)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wixBin = Get-ChildItem "C:\Program Files*\WiX Toolset*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($wixBin) {
+            "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } elseif (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
+            dotnet tool install --global wix --version 4.0.5
+          }
+
+      - name: Build Portable App Image & Installers
+        shell: bash
+        run: |
+          VERSION="${{ needs.build-jar.outputs.version }}"
+          JPACKAGE_VER="${{ needs.build-jar.outputs.jpackage_version }}"
+          JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
+          mkdir -p dist out
+
+          EXTRA_OPTS=()
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            EXTRA_OPTS+=(--java-options "-Dapple.awt.UIElement=true" --mac-package-identifier "com.stayawake.app")
+          fi
+
+          jpackage \
+            --type app-image \
+            --input jpackage-input \
+            --dest dist \
+            --name StayAwake \
+            --app-version "$JPACKAGE_VER" \
+            --main-jar "$JAR_NAME" \
+            --main-class com.stayawake.Main \
+            --add-modules java.base,java.desktop,java.logging,java.management,java.naming,java.sql,java.xml,jdk.unsupported \
+            --java-options "-Dfile.encoding=UTF-8" \
+            --java-options "--enable-native-access=ALL-UNNAMED" \
+            "${EXTRA_OPTS[@]}"
+
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            pwsh -Command "Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath 'out\StayAwake-${VERSION}-windows-x64.zip'"
+            jpackage \
+              --type msi \
+              --app-image dist/StayAwake \
+              --dest out \
+              --name StayAwake \
+              --app-version "$JPACKAGE_VER" \
+              --win-dir-chooser \
+              --win-menu
+
+          elif [ "$RUNNER_OS" == "macOS" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "out/StayAwake-${VERSION}-macos-arm64.zip"
+            jpackage \
+              --type dmg \
+              --app-image dist/StayAwake.app \
+              --dest out \
+              --name StayAwake \
+              --app-version "$JPACKAGE_VER" \
+              --mac-package-name StayAwake \
+              --mac-package-identifier com.stayawake.app
+
+          elif [ "$RUNNER_OS" == "Linux" ]; then
+            tar -czf "out/StayAwake-${VERSION}-linux-x64.tar.gz" -C dist StayAwake
+            for PKG_TYPE in deb rpm; do
+              jpackage \
+                --type "$PKG_TYPE" \
+                --app-image dist/StayAwake \
+                --dest out \
+                --name StayAwake \
+                --app-version "$JPACKAGE_VER" \
+                --linux-package-name stayawake \
+                --linux-menu-group Utility \
+                --linux-shortcut
+            done
+          fi
+
+      - name: Upload OS Binaries & Installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: out/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-jar, build-native ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/fat-jar/*
+            release-assets/dist-*/*
