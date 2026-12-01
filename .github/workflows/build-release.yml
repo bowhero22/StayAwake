@@ -126,34 +126,114 @@ jobs:
         run: |
           set -euo pipefail
           JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
+          WORK_TMP="$(pwd)/.jnh-work"
+          mkdir -p "$WORK_TMP"
+          trap 'rm -rf "$WORK_TMP"' EXIT
 
           cd jpackage-input
           if [ "$RUNNER_OS" == "Linux" ]; then
-            xvfb-run -a java -jar "$JAR_NAME" &
+            xvfb-run -a java -jar "$JAR_NAME" > "$WORK_TMP/jar.log" 2>&1 &
           else
-            java -jar "$JAR_NAME" &
+            java -jar "$JAR_NAME" > "$WORK_TMP/jar.log" 2>&1 &
           fi
           APP_PID=$!
 
-          # 네이티브 라이브러리가 추출될 때까지 대기 (최대 10초)
-          for _ in $(seq 1 10); do
-            if [ -n "$(find . -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
-              sleep 1
+          # 최대 15초 동안 현재 폴더(.) 또는 시스템 임시 폴더에 추출되는지 감시
+          for _ in $(seq 1 15); do
+            FOUND_LOCAL=$(find . -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))
+            FOUND_TEMP=$(find "${TMPDIR:-/tmp}" -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" \) 2>/dev/null || true)
+            if [ -n "$FOUND_LOCAL" ] || [ -n "$FOUND_TEMP" ]; then
+              sleep 2
+              break
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
               break
             fi
             sleep 1
           done
 
-          # 실행 중인 앱 종료 (파일 잠금 해제)
+          # 실행 중인 앱 프로세스 종료 및 파일 잠금 해제
           if [ "$RUNNER_OS" == "Windows" ]; then
             taskkill //F //T //PID "$APP_PID" 2>/dev/null || true
+            pwsh -Command "
+              Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" |
+                Where-Object { \$_.CommandLine -like '*${JAR_NAME}*' } |
+                ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
+            " 2>/dev/null || true
+            sleep 2
           else
             kill "$APP_PID" 2>/dev/null || true
           fi
           wait "$APP_PID" 2>/dev/null || true
 
-          echo "Files in jpackage-input (will be packaged into app folder):"
+          echo "--- JAR execution log ---"
+          cat "$WORK_TMP/jar.log" || true
+          echo "-------------------------"
+
+          # 시스템 임시 폴더에 추출된 경우 현재 폴더(jpackage-input)로 복사
+          if [ -z "$(find . -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+            find "${TMPDIR:-/tmp}" -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" \) -exec cp -f {} . \; 2>/dev/null || true
+          fi
+
+          # CI에서 버튼 클릭 등 UI 이벤트가 없어 추출되지 않은 경우 JAR의 DefaultLibraryLocator 직접 실행
+          if [ -z "$(find . -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+            echo "Native library not extracted automatically; invoking JNativeHook DefaultLibraryLocator..."
+            cat << 'EOF' > "$WORK_TMP/ExtractLib.java"
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.nio.file.StandardCopyOption;
+          import java.util.Iterator;
+
+          public class ExtractLib {
+              public static void main(String[] args) throws Exception {
+                  Path targetDir = Path.of(".").toAbsolutePath().normalize();
+                  String[] classes = {
+                      "com.github.kwhat.jnativehook.DefaultLibraryLocator",
+                      "org.jnativehook.DefaultLibraryLocator"
+                  };
+                  Class<?> locatorClass = null;
+                  for (String name : classes) {
+                      try {
+                          locatorClass = Class.forName(name);
+                          break;
+                      } catch (ClassNotFoundException ignored) {}
+                  }
+                  if (locatorClass == null) {
+                      throw new IllegalStateException("DefaultLibraryLocator class not found in JAR");
+                  }
+                  Object locator = locatorClass.getDeclaredConstructor().newInstance();
+                  @SuppressWarnings("unchecked")
+                  Iterator<File> libs = (Iterator<File>) locatorClass.getMethod("locate").invoke(locator);
+                  while (libs.hasNext()) {
+                      File lib = libs.next();
+                      Path libPath = lib.toPath().toAbsolutePath().normalize();
+                      System.out.println("Extracted: " + libPath);
+                      if (lib.exists() && !libPath.startsWith(targetDir)) {
+                          Files.copy(libPath, targetDir.resolve(libPath.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+                      }
+                  }
+              }
+          }
+          EOF
+            CP_SEP=":"
+            if [ "$RUNNER_OS" == "Windows" ]; then
+              CP_SEP=";"
+            fi
+            javac -cp "$JAR_NAME" -d "$WORK_TMP" "$WORK_TMP/ExtractLib.java"
+            java -cp "${WORK_TMP}${CP_SEP}${JAR_NAME}" ExtractLib
+          fi
+
+          # 불필요한 런타임 로그 파일 정리
+          find . -type f -name "*.log" -delete 2>/dev/null || true
+
+          echo "Files in jpackage-input (will be placed into app folder):"
           find . -type f
+
+          if [ -z "$(find . -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+            echo "Error: Failed to extract JNativeHook native library into jpackage-input!"
+            exit 1
+          fi
 
       - name: Build Portable App Image & Installers
         shell: bash
@@ -170,7 +250,7 @@ jobs:
             --print-module-deps \
             "jpackage-input/${JAR_NAME}" 2>/dev/null | tail -n 1 | tr -d '\r' || true)
 
-          EXTRA_MODULES="jdk.crypto.ec"
+          EXTRA_MODULES="java.logging,jdk.crypto.ec"
           if [ -n "$DETECTED_MODULES" ]; then
             MODULES=$(echo "${DETECTED_MODULES},${EXTRA_MODULES}" | tr ',' '\n' | grep -v '^$' | sort -u | paste -sd ',' -)
           else
@@ -195,6 +275,23 @@ jobs:
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "--enable-native-access=ALL-UNNAMED" \
             "${EXTRA_OPTS[@]}"
+
+          # OS별 app 폴더 내부에 JAR와 네이티브 라이브러리가 함께 들어갔는지 최종 검증
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            APP_DIR="dist/StayAwake.app/Contents/app"
+          elif [ "$RUNNER_OS" == "Linux" ]; then
+            APP_DIR="dist/StayAwake/lib/app"
+          else
+            APP_DIR="dist/StayAwake/app"
+          fi
+
+          echo "Verified contents of ${APP_DIR}:"
+          find "$APP_DIR" -type f
+
+          if [ -z "$(find "$APP_DIR" -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+            echo "Error: Native library is missing from ${APP_DIR}!"
+            exit 1
+          fi
 
           if [ "$RUNNER_OS" == "Windows" ]; then
             pwsh -Command "Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath 'out\StayAwake-${VERSION}-windows-x64.zip'"
