@@ -52,7 +52,7 @@ Download the latest release assets from the [GitHub Releases](../../releases) pa
 
 ### Option 1: Native Installers & Portable Binaries (Recommended — No Java Required)
 
-Native packages include an embedded, minimal Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
+Native packages include an embedded Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
 
 | Platform | Architecture | Installer / Package | Portable Archive |
 | :--- | :--- | :--- | :--- |
