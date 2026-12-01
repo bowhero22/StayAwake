@@ -18,21 +18,23 @@ jobs:
       jar_name: ${{ steps.meta.outputs.jar_name }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Shadow JAR
-        run: ./gradlew clean shadowJar
+      - name: Build and Test Shadow JAR
+        run: |
+          chmod +x gradlew
+          ./gradlew clean test shadowJar
 
-      - name: Extract Version Metadata
+      - name: Extract and Validate Version Metadata
         id: meta
         run: |
           JAR_PATH=$(ls build/libs/StayAwake-*-all.jar | head -n 1)
@@ -42,14 +44,24 @@ jobs:
           fi
           JAR_NAME=$(basename "$JAR_PATH")
           VERSION=$(echo "$JAR_NAME" | sed -E 's/StayAwake-(.+)-all\.jar/\1/')
-          
-          # jpackage 요구사항 충족: X.Y.Z 형식 및 첫 번째 숫자 >= 1 보장
+
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG_VER="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VER" != "$VERSION" ]; then
+              echo "Error: Git tag version ($TAG_VER) does not match JAR version ($VERSION)!"
+              exit 1
+            fi
+          fi
+
           RAW_VER=$(echo "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo "1.0.0")
           IFS='.' read -r MAJOR MINOR PATCH <<< "$RAW_VER"
           MAJOR=${MAJOR:-1}
-          if [ "$MAJOR" -eq 0 ]; then MAJOR=1; fi
           MINOR=${MINOR:-0}
           PATCH=${PATCH:-0}
+          if [ "$MAJOR" -eq 0 ]; then
+            echo "::warning::macOS jpackage requires major version >= 1. Coercing 0.${MINOR}.${PATCH} to 1.${MINOR}.${PATCH}; avoid 0.x tags to prevent upgrade conflicts with 1.x."
+            MAJOR=1
+          fi
           JPACKAGE_VER="${MAJOR}.${MINOR}.${PATCH}"
 
           echo "jar_name=$JAR_NAME" >> "$GITHUB_OUTPUT"
@@ -57,7 +69,7 @@ jobs:
           echo "jpackage_version=$JPACKAGE_VER" >> "$GITHUB_OUTPUT"
 
       - name: Upload Fat JAR Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: fat-jar
           path: build/libs/StayAwake-*-all.jar
@@ -71,7 +83,7 @@ jobs:
         include:
           - os: windows-latest
             target: windows-x64
-          - os: macos-latest
+          - os: macos-14
             target: macos-arm64
           - os: ubuntu-latest
             target: linux-x64
@@ -79,13 +91,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           java-version: '21'
           distribution: 'temurin'
 
       - name: Download Fat JAR
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
           name: fat-jar
           path: jpackage-input
@@ -102,7 +114,7 @@ jobs:
           if ($wixBin) {
             "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           } elseif (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
-            choco install wixtoolset -y
+            choco install wixtoolset --version=3.11.2 -y
             "C:\Program Files (x86)\WiX Toolset v3.11\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
 
@@ -127,7 +139,7 @@ jobs:
             --app-version "$JPACKAGE_VER" \
             --main-jar "$JAR_NAME" \
             --main-class com.stayawake.Main \
-            --add-modules java.base,java.desktop,java.logging,java.management,java.naming,java.sql,java.xml,jdk.unsupported \
+            --add-modules java.base,java.desktop,java.logging,java.management,java.naming,java.sql,java.xml,jdk.crypto.ec,jdk.unsupported \
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "--enable-native-access=ALL-UNNAMED" \
             "${EXTRA_OPTS[@]}"
@@ -140,10 +152,13 @@ jobs:
               --dest out \
               --name StayAwake \
               --app-version "$JPACKAGE_VER" \
+              --win-upgrade-uuid "8f3c2e10-9b4a-4d7e-8c1f-2a5b6d9e0f31" \
               --win-dir-chooser \
               --win-menu
 
           elif [ "$RUNNER_OS" == "macOS" ]; then
+            codesign --force --deep --sign - "dist/StayAwake.app"
+
             ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "out/StayAwake-${VERSION}-macos-arm64.zip"
             jpackage \
               --type dmg \
@@ -170,7 +185,7 @@ jobs:
           fi
 
       - name: Upload OS Binaries & Installers
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.target }}
           path: out/*
@@ -184,7 +199,7 @@ jobs:
       contents: write
     steps:
       - name: Download All Artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v4
         with:
           path: release-assets
 
