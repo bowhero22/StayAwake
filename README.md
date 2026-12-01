@@ -6,7 +6,7 @@ Whether you're running a long-running task, downloading large files, monitoring 
 
 Available for **Windows**, **macOS**, and **Linux**, StayAwake offers multiple operating modes, configurable timers, process monitoring, battery safeguards, global hotkeys, and automatic startup.
 
-Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-1.0.0-all.jar`).
+Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-<version>-all.jar`).
 
 ---
 
@@ -86,16 +86,16 @@ java -version
 **Standard launch (macOS / Linux / Windows):**
 
 ```bash
-java -jar StayAwake-1.0.0-all.jar
+java -jar StayAwake-<version>-all.jar
 ```
 
 **Windows background launch (without keeping a terminal window open):**
 
 ```powershell
-javaw -jar StayAwake-1.0.0-all.jar
+javaw -jar StayAwake-<version>-all.jar
 ```
 
-Double-clicking `StayAwake-1.0.0-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
+Double-clicking `StayAwake-<version>-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
 
 ---
 
@@ -108,7 +108,7 @@ Double-clicking `StayAwake-1.0.0-all.jar` in Windows File Explorer also uses `ja
 The runnable fat JAR is generated at:
 
 ```text
-build/libs/StayAwake-1.0.0-all.jar
+build/libs/StayAwake-<version>-all.jar
 ```
 
 ---
@@ -142,7 +142,7 @@ If this happens:
 
 1. Open **Windows Security** → **Virus & threat protection** → **Manage settings**.
 2. Under **Exclusions**, click **Add or remove exclusions**.
-3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-1.0.0-all.jar`.
+3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-<version>-all.jar`.
 
 Only create an exclusion if you have verified the application's origin and trust its contents.
 
@@ -193,7 +193,7 @@ Alternatively, right-click `StayAwake.app` in Finder and choose **Open**, or go 
 **For the Standalone Fat JAR:**
 
 ```bash
-xattr -d com.apple.quarantine StayAwake-1.0.0-all.jar
+xattr -d com.apple.quarantine StayAwake-<version>-all.jar
 ```
 
 ### 3. Required Permissions for Global Hotkeys (Mandatory)
@@ -300,7 +300,7 @@ StayAwake binds the inhibitor lifetime to an open pipe. Even if the JVM terminat
 
 ### Auto-Start Path Requirements
 
-Enabling **Launch automatically at system startup** in Settings registers the current executable path (either the native `StayAwake` launcher or `java` / `javaw.exe` with the absolute path to `StayAwake-1.0.0-all.jar`).
+Enabling **Launch automatically at system startup** in Settings registers the current executable path (either the native `StayAwake` launcher or `java` / `javaw.exe` with the absolute path to `StayAwake-<version>-all.jar`).
 
 | Operating System | Startup Registration |
 | :--- | :--- |
@@ -308,7 +308,7 @@ Enabling **Launch automatically at system startup** in Settings registers the cu
 | macOS | `~/Library/LaunchAgents/com.stayawake.app.plist` |
 | Linux | `~/.config/autostart/stayawake.desktop` or `$XDG_CONFIG_HOME/autostart/stayawake.desktop` |
 
-**Important:** Place portable binaries or `StayAwake-1.0.0-all.jar` in a permanent directory before enabling Auto-Start.
+**Important:** Place portable binaries or `StayAwake-<version>-all.jar` in a permanent directory before enabling Auto-Start.
 
 If you move or rename the application directory or JAR file later, toggle Auto-Start **off** and back **on** in Settings to update the startup entry.
 
