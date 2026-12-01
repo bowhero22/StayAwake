@@ -6,7 +6,7 @@ Whether you're running a long-running task, downloading large files, monitoring 
 
 Available for **Windows**, **macOS**, and **Linux**, StayAwake offers multiple operating modes, configurable timers, process monitoring, battery safeguards, global hotkeys, and automatic startup.
 
-Distributed as a standalone executable fat JAR (`StayAwake-1.0.0-all.jar`).
+Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-1.0.0-all.jar`).
 
 ---
 
@@ -46,9 +46,31 @@ StayAwake provides three ways to control your computer's sleep behavior.
 
 ---
 
-## Requirements & Running the JAR
+## Download & Installation
 
-### 1. Java Runtime
+Download the latest release assets from the [GitHub Releases](../../releases) page.
+
+### Option 1: Native Installers & Portable Binaries (Recommended — No Java Required)
+
+Native packages include an embedded, minimal Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
+
+| Platform | Architecture | Installer / Package | Portable Archive |
+| :--- | :--- | :--- | :--- |
+| **Windows** | `x64` | `StayAwake-<version>.msi` | `StayAwake-<version>-windows-x64.zip` |
+| **macOS** | Apple Silicon (`arm64`) | `StayAwake-<version>.dmg` | `StayAwake-<version>-macos-arm64.zip` |
+| **Linux** | `x64` (`amd64`) | `stayawake_<version>-1_amd64.deb`<br>`stayawake-<version>-1.x86_64.rpm` | `StayAwake-<version>-linux-x64.tar.gz` |
+
+- **Windows:** Run the `.msi` installer (supports custom install directory and Start Menu shortcut), or extract the `.zip` archive and launch `StayAwake.exe`.
+- **macOS:** Open the `.dmg` image (or extract the `.zip` archive) and move `StayAwake.app` to `/Applications`. *(See [macOS Setup & Notes](#macos-setup--notes) for first-run Gatekeeper instructions.)*
+- **Linux:** Install the `.deb` or `.rpm` package for desktop menu integration, or extract the `.tar.gz` archive and run `StayAwake/bin/StayAwake`.
+
+---
+
+### Option 2: Standalone Fat JAR (Cross-Platform / Intel Mac / Other Architectures)
+
+If you use an Intel Mac (`x86_64`), Linux `arm64`, or prefer running StayAwake on an existing JDK, use the standalone `StayAwake-<version>-all.jar`.
+
+#### 1. Java Runtime Requirements
 
 - Requires **Java 21 or later** with desktop GUI (`java.desktop` / AWT / Swing) support.
 - **Note:** Headless JRE builds (such as `openjdk-21-jre-headless` on Linux) do not include `SystemTray` support and cannot run StayAwake.
@@ -59,7 +81,7 @@ Verify your Java version:
 java -version
 ```
 
-### 2. Launching the Application
+#### 2. Launching the JAR
 
 **Standard launch (macOS / Linux / Windows):**
 
@@ -75,10 +97,12 @@ javaw -jar StayAwake-1.0.0-all.jar
 
 Double-clicking `StayAwake-1.0.0-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
 
-### 3. Building the JAR from Source (Optional)
+---
+
+### Building from Source (Optional)
 
 ```bash
-./gradlew clean shadowJar
+./gradlew clean test shadowJar
 ```
 
 The runnable fat JAR is generated at:
@@ -87,7 +111,9 @@ The runnable fat JAR is generated at:
 build/libs/StayAwake-1.0.0-all.jar
 ```
 
-### 4. Data, Logs & Single-Instance Lock
+---
+
+### Data, Logs & Single-Instance Lock
 
 Configuration and application data are stored in `~/.stayawake/`.
 
@@ -107,27 +133,27 @@ On Windows:
 
 ## Windows Setup & Notes
 
-### 1. Windows Defender / Antivirus False Positives
+### 1. SmartScreen & Windows Defender / Antivirus False Positives
 
-StayAwake bundles `JNativeHook` to listen for global hotkeys. Because `JNativeHook` extracts and loads a native DLL to capture global keystrokes, Windows Defender or third-party antivirus software may occasionally flag it as a keylogger and block the hotkey listener.
+- **SmartScreen:** Because the `.msi` installer and `StayAwake.exe` are not signed with a commercial Authenticode certificate, Windows SmartScreen may show a *"Windows protected your PC"* prompt on first launch. Click **More info** → **Run anyway** if you trust the download source.
+- **Antivirus False Positives:** StayAwake bundles `JNativeHook` to listen for global hotkeys. Because `JNativeHook` extracts and loads a native DLL to capture global keystrokes, Windows Defender or third-party antivirus software may occasionally flag it as a keylogger and block the hotkey listener.
 
 If this happens:
 
 1. Open **Windows Security** → **Virus & threat protection** → **Manage settings**.
 2. Under **Exclusions**, click **Add or remove exclusions**.
-3. Add the folder containing `StayAwake-1.0.0-all.jar`.
+3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-1.0.0-all.jar`.
 
 Only create an exclusion if you have verified the application's origin and trust its contents.
 
 ### 2. Always Showing the System Tray Icon
 
-Because the application runs inside the Java runtime, Windows groups its tray icon under the Java executable (`javaw.exe` / `Java(TM) Platform SE binary`).
-
-If the icon is hidden in the taskbar overflow menu (`^`), drag it directly onto the taskbar, or open:
+If the tray icon is hidden in the taskbar overflow menu (`^`), drag it directly onto the taskbar, or open:
 
 **Settings → Personalization → Taskbar → Other system tray icons**
 
-Then switch **Java(TM) Platform SE binary** (`javaw.exe`) to **On**.
+- **Native App (`.msi` / `.zip`):** Switch **StayAwake** (`StayAwake.exe`) to **On**.
+- **Fat JAR:** Windows groups the tray icon under the Java executable—switch **Java(TM) Platform SE binary** (`javaw.exe`) to **On**.
 
 ### 3. Verifying Sleep Prevention
 
@@ -137,7 +163,7 @@ While sleep prevention is active, open an **Administrator** PowerShell or Comman
 powercfg /requests
 ```
 
-- Confirm that `java.exe` or `javaw.exe` appears under both `DISPLAY` and `SYSTEM`.
+- Confirm that `StayAwake.exe` (native build) or `java.exe` / `javaw.exe` (Fat JAR) appears under both `DISPLAY` and `SYSTEM`.
 - Disabling sleep prevention or exiting StayAwake removes the entries immediately.
 
 ---
@@ -148,28 +174,42 @@ powercfg /requests
 
 StayAwake sets `apple.awt.UIElement=true` at startup so it runs as a menu bar utility without cluttering the Dock.
 
-### 2. Required Permissions for Global Hotkeys (Mandatory)
+### 2. Gatekeeper & Quarantine Removal (First Launch)
 
-macOS blocks global keyboard listeners unless explicit privacy permissions are granted to the process running the JAR.
+Prebuilt macOS releases (`StayAwake-<version>.dmg` and `StayAwake-<version>-macos-arm64.zip`) are ad-hoc signed (`codesign --sign -`) rather than notarized with an Apple Developer ID.
 
-1. Open **System Settings** → **Privacy & Security**.
-2. Enable the host executable under both:
-   - **Accessibility**
-   - **Input Monitoring**
-3. Authorize the appropriate executable:
-   - **When running via Terminal:** Authorize your terminal application (`Terminal.app`, `iTerm.app`, etc.).
-   - **When using Auto-Start (`LaunchAgents`):** macOS `launchd` invokes the `java` binary directly (`$JAVA_HOME/bin/java`). Add that `java` binary to both **Accessibility** and **Input Monitoring**.
-4. Completely restart StayAwake after changing permissions.
+When downloaded from a browser, macOS Gatekeeper may warn that the app cannot be opened or block `JNativeHook` from loading its native `.dylib`.
 
-### 3. Removing the Quarantine Attribute on Downloaded JARs
+**For the Native App (`StayAwake.app`):**
 
-If you downloaded `StayAwake-1.0.0-all.jar` from a browser, macOS Gatekeeper may block `JNativeHook` from loading its extracted native `.dylib`.
+Clear the quarantine attribute after moving `StayAwake.app` to `/Applications`:
 
-Clear the quarantine attribute before running:
+```bash
+xattr -cr /Applications/StayAwake.app
+```
+
+Alternatively, right-click `StayAwake.app` in Finder and choose **Open**, or go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+**For the Standalone Fat JAR:**
 
 ```bash
 xattr -d com.apple.quarantine StayAwake-1.0.0-all.jar
 ```
+
+### 3. Required Permissions for Global Hotkeys (Mandatory)
+
+macOS blocks global keyboard listeners unless explicit privacy permissions are granted to the host process.
+
+1. Open **System Settings** → **Privacy & Security**.
+2. Enable the application under both:
+   - **Accessibility**
+   - **Input Monitoring**
+3. Authorize the appropriate executable:
+   - **When using the Native App (`StayAwake.app`):** Add **StayAwake** (`/Applications/StayAwake.app`) to both **Accessibility** and **Input Monitoring**.
+     > **Note on App Updates:** Because releases are ad-hoc signed, updating `StayAwake.app` to a new version changes its code signature hash. If global hotkeys stop working after an update, remove `StayAwake` (using the `-` button) or toggle it off and back on in both **Accessibility** and **Input Monitoring**, then restart the app.
+   - **When running the Fat JAR via Terminal:** Authorize your terminal application (`Terminal.app`, `iTerm.app`, etc.).
+   - **When running the Fat JAR with Auto-Start (`LaunchAgents`):** macOS `launchd` invokes the `java` binary directly (`$JAVA_HOME/bin/java`). Add that `java` binary to both **Accessibility** and **Input Monitoring**.
+4. Completely restart StayAwake after changing permissions.
 
 ### 4. Verifying Sleep Prevention
 
@@ -207,23 +247,30 @@ Check your current session type:
 echo $XDG_SESSION_TYPE
 ```
 
-### 2. Enabling System Tray Icons on GNOME
+### 2. Package Installation & Enabling System Tray Icons on GNOME
 
-Modern GNOME desktops (such as Ubuntu) hide AppIndicator tray icons by default.
-
-Install the AppIndicator extension if the tray icon does not appear.
-
-**Ubuntu / Debian:**
+**Installing Native Packages (includes bundled Java runtime):**
 
 ```bash
-sudo apt update
-sudo apt install openjdk-21-jre gnome-shell-extension-appindicator
+# Debian / Ubuntu
+sudo apt install ./stayawake_<version>-1_amd64.deb
+
+# Fedora / RHEL
+sudo dnf install ./stayawake-<version>-1.x86_64.rpm
 ```
 
-**Fedora:**
+*(If running the standalone Fat JAR instead, install `openjdk-21-jre` on Debian/Ubuntu or `java-21-openjdk` on Fedora.)*
+
+**Enabling Tray Icons on GNOME:**
+
+Modern GNOME desktops (such as Ubuntu) hide AppIndicator tray icons by default. Install the AppIndicator extension if the tray icon does not appear:
 
 ```bash
-sudo dnf install java-21-openjdk gnome-shell-extension-appindicator
+# Ubuntu / Debian
+sudo apt update && sudo apt install gnome-shell-extension-appindicator
+
+# Fedora
+sudo dnf install gnome-shell-extension-appindicator
 ```
 
 After installing the extension:
@@ -253,7 +300,7 @@ StayAwake binds the inhibitor lifetime to an open pipe. Even if the JVM terminat
 
 ### Auto-Start Path Requirements
 
-Enabling **Launch automatically at system startup** in Settings registers the exact `java` / `javaw.exe` executable and the absolute path to `StayAwake-1.0.0-all.jar`.
+Enabling **Launch automatically at system startup** in Settings registers the current executable path (either the native `StayAwake` launcher or `java` / `javaw.exe` with the absolute path to `StayAwake-1.0.0-all.jar`).
 
 | Operating System | Startup Registration |
 | :--- | :--- |
@@ -261,18 +308,19 @@ Enabling **Launch automatically at system startup** in Settings registers the ex
 | macOS | `~/Library/LaunchAgents/com.stayawake.app.plist` |
 | Linux | `~/.config/autostart/stayawake.desktop` or `$XDG_CONFIG_HOME/autostart/stayawake.desktop` |
 
-**Important:** Keep `StayAwake-1.0.0-all.jar` in a permanent directory before enabling Auto-Start.
+**Important:** Place portable binaries or `StayAwake-1.0.0-all.jar` in a permanent directory before enabling Auto-Start.
 
-If you move or rename the JAR file later, toggle Auto-Start **off** and back **on** in Settings to update the startup entry.
+If you move or rename the application directory or JAR file later, toggle Auto-Start **off** and back **on** in Settings to update the startup entry.
 
 ### Quick Troubleshooting Checklist
 
 | Symptom | Resolution |
 | :--- | :--- |
-| App exits immediately on launch without opening a tray icon | Another instance may already be running (`~/.stayawake/app.lock`), or your JRE may be a headless build without GUI support. Check `~/.stayawake/logs/stayawake.log`. |
-| Global hotkeys do not trigger | **Windows:** Check antivirus exclusions. **macOS:** Enable both Accessibility and Input Monitoring for the host application or Java binary, then restart. **Linux:** Verify that your session uses X11. |
-| System tray icon is invisible | **Windows:** Unhide `javaw.exe` in Taskbar system tray settings. **Linux (GNOME):** Install and enable `gnome-shell-extension-appindicator`, then log in again. |
-| Auto-Start fails to register or fails on reboot | Ensure you are running the packaged `.jar` file and that its absolute path has not changed since enabling Auto-Start. |
+| App exits immediately on launch without opening a tray icon | Another instance may already be running (`~/.stayawake/app.lock`), or—if running the Fat JAR—your JRE may be a headless build without GUI support. Check `~/.stayawake/logs/stayawake.log`. |
+| macOS blocks opening `StayAwake.app` | Run `xattr -cr /Applications/StayAwake.app` in Terminal or right-click the app and select **Open**. |
+| Global hotkeys do not trigger | **Windows:** Check antivirus exclusions. **macOS:** Enable both Accessibility and Input Monitoring for `StayAwake.app` (or Terminal / Java binary) and re-toggle permissions after updates, then restart. **Linux:** Verify that your session uses X11. |
+| System tray icon is invisible | **Windows:** Unhide `StayAwake.exe` (or `javaw.exe` for Fat JAR) in Taskbar system tray settings. **Linux (GNOME):** Install and enable `gnome-shell-extension-appindicator`, then log in again. |
+| Auto-Start fails to register or fails on reboot | Ensure the native app or `.jar` path has not changed since enabling Auto-Start, and toggle Auto-Start off and back on to refresh the path. |
 
 ---
 
