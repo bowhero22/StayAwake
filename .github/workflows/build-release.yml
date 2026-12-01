@@ -102,9 +102,9 @@ jobs:
           name: fat-jar
           path: jpackage-input
 
-      - name: Install Linux Packaging Tools (.deb & .rpm)
+      - name: Install Linux Packaging Tools (.deb, .rpm & xvfb)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm
+        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm xvfb
 
       - name: Ensure WiX Toolset v3 on PATH (Windows .msi)
         if: runner.os == 'Windows'
@@ -121,84 +121,74 @@ jobs:
             }
           }
 
-      - name: Pre-extract JNativeHook Native Library
+      - name: Run Built JAR Once to Extract JNativeHook Native Library
         shell: bash
         run: |
           set -euo pipefail
           JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
+          EXTRACT_TMP=".jnh-tmp"
+          mkdir -p "$EXTRACT_TMP"
+          trap 'rm -rf "$EXTRACT_TMP"' EXIT
+
           INPUT_ABS_DIR="$(cd jpackage-input && pwd)"
+          TMP_ABS_DIR="$(cd "$EXTRACT_TMP" && pwd)"
           if [ "$RUNNER_OS" == "Windows" ]; then
             INPUT_ABS_DIR="$(cygpath -w "$INPUT_ABS_DIR")"
+            TMP_ABS_DIR="$(cygpath -w "$TMP_ABS_DIR")"
           fi
 
-          mkdir -p .jnh-extract
-          trap 'rm -rf .jnh-extract' EXIT
+          JAVA_ARGS=(
+            "-Dfile.encoding=UTF-8"
+            "--enable-native-access=ALL-UNNAMED"
+            "-Djnativehook.lib.path=${INPUT_ABS_DIR}"
+            "-Djava.io.tmpdir=${TMP_ABS_DIR}"
+          )
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            JAVA_ARGS+=("-Dapple.awt.UIElement=true")
+          fi
 
-          cat << 'EOF' > .jnh-extract/ExtractJNativeHook.java
-          import java.io.File;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.nio.file.StandardCopyOption;
-          import java.util.Iterator;
+          echo "Running ${JAR_NAME} once on ${RUNNER_OS} to extract native library..."
+          pushd jpackage-input > /dev/null
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            xvfb-run -a java "${JAVA_ARGS[@]}" -jar "$JAR_NAME" &
+          else
+            java "${JAVA_ARGS[@]}" -jar "$JAR_NAME" &
+          fi
+          APP_PID=$!
+          popd > /dev/null
 
-          public class ExtractJNativeHook {
-              public static void main(String[] args) throws Exception {
-                  Path inputDir = Path.of(args[0]).toAbsolutePath().normalize();
-                  String[] locatorClasses = {
-                      "com.github.kwhat.jnativehook.DefaultLibraryLocator",
-                      "org.jnativehook.DefaultLibraryLocator"
-                  };
+          for _ in $(seq 1 15); do
+            if [ -n "$(find jpackage-input "$EXTRACT_TMP" -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+              sleep 2
+              break
+            fi
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
 
-                  Class<?> clazz = null;
-                  for (String name : locatorClasses) {
-                      try {
-                          clazz = Class.forName(name);
-                          break;
-                      } catch (ClassNotFoundException ignored) {
-                      }
-                  }
-                  if (clazz == null) {
-                      throw new IllegalStateException("JNativeHook DefaultLibraryLocator not found in JAR");
-                  }
+          kill "$APP_PID" 2>/dev/null || true
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            sleep 1
+            kill -9 "$APP_PID" 2>/dev/null || true
+            pwsh -Command "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | Where-Object { \$_.CommandLine -like '*${JAR_NAME}*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" 2>/dev/null || true
+            sleep 2
+          else
+            pkill -f "$JAR_NAME" 2>/dev/null || true
+          fi
+          wait "$APP_PID" 2>/dev/null || true
 
-                  Object locator = clazz.getDeclaredConstructor().newInstance();
-                  @SuppressWarnings("unchecked")
-                  Iterator<File> libs = (Iterator<File>) clazz.getMethod("locate").invoke(locator);
+          # java.io.tmpdir 쪽에 추출된 경우 jpackage-input으로 복사
+          while IFS= read -r -d '' LIB_FILE; do
+            cp -f "$LIB_FILE" "jpackage-input/"
+          done < <(find "$EXTRACT_TMP" -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \) -print0)
 
-                  int count = 0;
-                  while (libs.hasNext()) {
-                      File lib = libs.next();
-                      Path libPath = lib.toPath().toAbsolutePath().normalize();
-                      System.out.println("Located JNativeHook lib: " + libPath + " (exists=" + lib.exists() + ")");
-                      if (!lib.exists()) {
-                          throw new IllegalStateException("Located library file does not exist: " + libPath);
-                      }
-                      if (!libPath.startsWith(inputDir)) {
-                          Path target = inputDir.resolve(libPath.getFileName());
-                          Files.copy(libPath, target, StandardCopyOption.REPLACE_EXISTING);
-                          System.out.println("Copied external lib into jpackage-input: " + target);
-                      }
-                      count++;
-                  }
-
-                  if (count == 0) {
-                      throw new IllegalStateException("DefaultLibraryLocator returned no native libraries");
-                  }
-              }
-          }
-          EOF
-
-          java \
-            -Djnativehook.lib.path="$INPUT_ABS_DIR" \
-            -cp "jpackage-input/${JAR_NAME}" \
-            .jnh-extract/ExtractJNativeHook.java \
-            "$INPUT_ABS_DIR"
-
-          echo "Bundled files in jpackage-input:"
+          echo "Files in jpackage-input to be packaged:"
           find jpackage-input -maxdepth 6 -type f
 
-          if ! find jpackage-input -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \) | grep -q .; then
-            echo "Error: No extracted JNativeHook native library found in jpackage-input!"
+          if [ -z "$(find jpackage-input -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \))" ]; then
+            echo "Error: Built JAR ran, but no JNativeHook native library was extracted!"
             exit 1
           fi
 
@@ -242,10 +232,12 @@ jobs:
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "--enable-native-access=ALL-UNNAMED" \
             --java-options '-Djnativehook.lib.path=$APPDIR' \
+            --java-options '-Djava.library.path=$APPDIR' \
             "${EXTRA_OPTS[@]}"
 
           if [ "$RUNNER_OS" == "Windows" ]; then
             pwsh -Command "Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath 'out\StayAwake-${VERSION}-windows-x64.zip'"
+            # 주의: --win-upgrade-uuid는 프로젝트 전용 고정 UUID로 유지해야 덮어쓰기 업그레이드가 동작합니다.
             jpackage \
               --type msi \
               --app-image dist/StayAwake \
