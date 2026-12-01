@@ -142,7 +142,7 @@ jobs:
           }
           $wixBin.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Extract JNativeHook Native Library from Built JAR
+      - name: Unpack JAR & Extract OS Native Library
         shell: bash
         env:
           JAR_NAME: ${{ needs.build-jar.outputs.jar_name }}
@@ -150,27 +150,30 @@ jobs:
           LIB_NAME: ${{ matrix.lib_name }}
         run: |
           set -euo pipefail
-          WORK_TMP=".jnh-extract"
-          mkdir -p "$WORK_TMP"
-          trap 'rm -rf "$WORK_TMP"' EXIT
+          UNPACK_DIR=".jar-unpack"
+          rm -rf "$UNPACK_DIR"
+          mkdir -p "$UNPACK_DIR"
+          trap 'rm -rf "$UNPACK_DIR"' EXIT
 
-          echo "Extracting ${LIB_ENTRY} -> jpackage-input/${LIB_NAME}"
-          (cd "$WORK_TMP" && jar xf "../jpackage-input/${JAR_NAME}" "$LIB_ENTRY")
+          # 1) 빌드된 Fat JAR 압축 해제
+          (cd "$UNPACK_DIR" && jar xf "../jpackage-input/${JAR_NAME}")
 
-          if [ ! -f "${WORK_TMP}/${LIB_ENTRY}" ]; then
+          # 2) 현재 OS/아키텍처에 맞는 JNativeHook 라이브러리 확인 및 jpackage-input으로 복사
+          SRC_LIB="${UNPACK_DIR}/${LIB_ENTRY}"
+          if [ ! -s "$SRC_LIB" ]; then
             echo "Error: ${LIB_ENTRY} not found inside ${JAR_NAME}!"
-            echo "Available native entries:"
-            jar tf "jpackage-input/${JAR_NAME}" | tr -d '\r' | grep -iE '\.(dll|so|dylib|jnilib)$' || true
+            echo "Found native binaries in unpacked JAR:"
+            find "$UNPACK_DIR" -type f \( -name "*.dll" -o -name "*.so" -o -name "*.dylib" -o -name "*.jnilib" \) || true
             exit 1
           fi
 
-          cp -f "${WORK_TMP}/${LIB_ENTRY}" "jpackage-input/${LIB_NAME}"
+          cp -f "$SRC_LIB" "jpackage-input/${LIB_NAME}"
           if [ "$RUNNER_OS" != "Windows" ]; then
             chmod 755 "jpackage-input/${LIB_NAME}"
           fi
 
-          echo "Files in jpackage-input:"
-          find jpackage-input -type f
+          echo "Prepared jpackage-input contents:"
+          ls -la jpackage-input
 
       - name: Build & Verify App Image
         shell: bash
@@ -215,19 +218,21 @@ jobs:
             --add-modules "$MODULES" \
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "--enable-native-access=ALL-UNNAMED" \
+            --java-options '-Djava.library.path=$APPDIR' \
             --java-options '-Djnativehook.lib.path=$APPDIR' \
             "${EXTRA_OPTS[@]}"
 
           echo "Verified contents of ${APP_DIR}:"
-          find "$APP_DIR" -type f
+          ls -la "$APP_DIR"
 
-          if [ ! -f "${APP_DIR}/${LIB_NAME}" ]; then
+          if [ ! -s "${APP_DIR}/${LIB_NAME}" ]; then
             echo "Error: ${LIB_NAME} is missing from ${APP_DIR}!"
             exit 1
           fi
 
-          if ! grep -Fq 'jnativehook.lib.path=$APPDIR' "${APP_DIR}/StayAwake.cfg"; then
-            echo "Error: -Djnativehook.lib.path=\$APPDIR missing in ${APP_DIR}/StayAwake.cfg!"
+          if ! grep -Fq 'java.library.path=$APPDIR' "${APP_DIR}/StayAwake.cfg" || \
+             ! grep -Fq 'jnativehook.lib.path=$APPDIR' "${APP_DIR}/StayAwake.cfg"; then
+            echo "Error: library path options missing in ${APP_DIR}/StayAwake.cfg!"
             cat "${APP_DIR}/StayAwake.cfg"
             exit 1
           fi
@@ -240,7 +245,20 @@ jobs:
           JPACKAGE_VER: ${{ needs.build-jar.outputs.jpackage_version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath "out\StayAwake-$($env:VERSION)-windows-x64.zip"
+          $zipPath = "out\StayAwake-$($env:VERSION)-windows-x64.zip"
+          Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath $zipPath
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zipPath))
+          try {
+            $hasDll = $archive.Entries | Where-Object { $_.FullName -match 'app[/\\]JNativeHook\.dll$' }
+          } finally {
+            $archive.Dispose()
+          }
+          if (-not $hasDll) {
+            Write-Error "JNativeHook.dll is missing from $zipPath!"
+            exit 1
+          }
 
           # --win-upgrade-uuid는 덮어쓰기 업그레이드를 위해 프로젝트 고정값 유지
           jpackage `
@@ -263,10 +281,13 @@ jobs:
           APP_DIR: ${{ matrix.app_dir }}
         run: |
           set -euo pipefail
-          find "$APP_DIR" -type f \( -name "*.dylib" -o -name "*.jnilib" \) -exec codesign --force --sign - {} +
+          find "$APP_DIR" -type f \( -name "*.dylib" -o -name "*.jnilib" \) -exec codesign --force --sign - {} \;
           codesign --force --deep --sign - "dist/StayAwake.app"
 
-          ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "out/StayAwake-${VERSION}-macos-arm64.zip"
+          ZIP_PATH="out/StayAwake-${VERSION}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "$ZIP_PATH"
+          unzip -l "$ZIP_PATH" | grep -Fq "Contents/app/libJNativeHook.dylib"
+
           jpackage \
             --type dmg \
             --app-image dist/StayAwake.app \
@@ -284,7 +305,10 @@ jobs:
           JPACKAGE_VER: ${{ needs.build-jar.outputs.jpackage_version }}
         run: |
           set -euo pipefail
-          tar -czf "out/StayAwake-${VERSION}-linux-x64.tar.gz" -C dist StayAwake
+          TAR_PATH="out/StayAwake-${VERSION}-linux-x64.tar.gz"
+          tar -czf "$TAR_PATH" -C dist StayAwake
+          tar -tzf "$TAR_PATH" | grep -Fq "lib/app/libJNativeHook.so"
+
           for PKG_TYPE in deb rpm; do
             jpackage \
               --type "$PKG_TYPE" \
@@ -296,6 +320,9 @@ jobs:
               --linux-menu-group Utility \
               --linux-shortcut
           done
+
+          dpkg-deb -c out/*.deb | grep -Fq "lib/app/libJNativeHook.so"
+          rpm -qlp out/*.rpm | grep -Fq "lib/app/libJNativeHook.so"
 
       - name: Upload OS Binaries & Installers
         uses: actions/upload-artifact@v4
