@@ -110,17 +110,102 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $wixBin = Get-ChildItem "C:\Program Files*\WiX Toolset v3*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+          $wixBin = Get-Item "C:\Program Files*\WiX Toolset v3*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($wixBin) {
             "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           } elseif (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
             choco install wixtoolset --version=3.11.2 -y
-            "C:\Program Files (x86)\WiX Toolset v3.11\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $wixBin = Get-Item "C:\Program Files*\WiX Toolset v3*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($wixBin) {
+              "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
           }
+
+      - name: Pre-extract JNativeHook Native Library
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
+          INPUT_ABS_DIR="$(cd jpackage-input && pwd)"
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            INPUT_ABS_DIR="$(cygpath -w "$INPUT_ABS_DIR")"
+          fi
+
+          mkdir -p .jnh-extract
+          trap 'rm -rf .jnh-extract' EXIT
+
+          cat << 'EOF' > .jnh-extract/ExtractJNativeHook.java
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.nio.file.StandardCopyOption;
+          import java.util.Iterator;
+
+          public class ExtractJNativeHook {
+              public static void main(String[] args) throws Exception {
+                  Path inputDir = Path.of(args[0]).toAbsolutePath().normalize();
+                  String[] locatorClasses = {
+                      "com.github.kwhat.jnativehook.DefaultLibraryLocator",
+                      "org.jnativehook.DefaultLibraryLocator"
+                  };
+
+                  Class<?> clazz = null;
+                  for (String name : locatorClasses) {
+                      try {
+                          clazz = Class.forName(name);
+                          break;
+                      } catch (ClassNotFoundException ignored) {
+                      }
+                  }
+                  if (clazz == null) {
+                      throw new IllegalStateException("JNativeHook DefaultLibraryLocator not found in JAR");
+                  }
+
+                  Object locator = clazz.getDeclaredConstructor().newInstance();
+                  @SuppressWarnings("unchecked")
+                  Iterator<File> libs = (Iterator<File>) clazz.getMethod("locate").invoke(locator);
+
+                  int count = 0;
+                  while (libs.hasNext()) {
+                      File lib = libs.next();
+                      Path libPath = lib.toPath().toAbsolutePath().normalize();
+                      System.out.println("Located JNativeHook lib: " + libPath + " (exists=" + lib.exists() + ")");
+                      if (!lib.exists()) {
+                          throw new IllegalStateException("Located library file does not exist: " + libPath);
+                      }
+                      if (!libPath.startsWith(inputDir)) {
+                          Path target = inputDir.resolve(libPath.getFileName());
+                          Files.copy(libPath, target, StandardCopyOption.REPLACE_EXISTING);
+                          System.out.println("Copied external lib into jpackage-input: " + target);
+                      }
+                      count++;
+                  }
+
+                  if (count == 0) {
+                      throw new IllegalStateException("DefaultLibraryLocator returned no native libraries");
+                  }
+              }
+          }
+          EOF
+
+          java \
+            -Djnativehook.lib.path="$INPUT_ABS_DIR" \
+            -cp "jpackage-input/${JAR_NAME}" \
+            .jnh-extract/ExtractJNativeHook.java \
+            "$INPUT_ABS_DIR"
+
+          echo "Bundled files in jpackage-input:"
+          find jpackage-input -maxdepth 6 -type f
+
+          if ! find jpackage-input -type f \( -name "*.dll" -o -name "*.dylib" -o -name "*.so" -o -name "*.jnilib" \) | grep -q .; then
+            echo "Error: No extracted JNativeHook native library found in jpackage-input!"
+            exit 1
+          fi
 
       - name: Build Portable App Image & Installers
         shell: bash
         run: |
+          set -euo pipefail
           VERSION="${{ needs.build-jar.outputs.version }}"
           JPACKAGE_VER="${{ needs.build-jar.outputs.jpackage_version }}"
           JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
@@ -130,9 +215,9 @@ jobs:
             --multi-release 21 \
             --ignore-missing-deps \
             --print-module-deps \
-            "jpackage-input/${JAR_NAME}" | tr -d '\r')
+            "jpackage-input/${JAR_NAME}" 2>/dev/null | tail -n 1 | tr -d '\r' || true)
 
-          EXTRA_MODULES="jdk.crypto.ec"
+          EXTRA_MODULES="java.logging,jdk.crypto.ec"
           if [ -n "$DETECTED_MODULES" ]; then
             MODULES=$(echo "${DETECTED_MODULES},${EXTRA_MODULES}" | tr ',' '\n' | grep -v '^$' | sort -u | paste -sd ',' -)
           else
@@ -156,11 +241,11 @@ jobs:
             --add-modules "$MODULES" \
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "--enable-native-access=ALL-UNNAMED" \
+            --java-options '-Djnativehook.lib.path=$APPDIR' \
             "${EXTRA_OPTS[@]}"
 
           if [ "$RUNNER_OS" == "Windows" ]; then
             pwsh -Command "Compress-Archive -Path 'dist\StayAwake\*' -DestinationPath 'out\StayAwake-${VERSION}-windows-x64.zip'"
-            # 주의: --win-upgrade-uuid는 프로젝트 전용 고정 UUID로 유지해야 덮어쓰기 업그레이드가 동작합니다.
             jpackage \
               --type msi \
               --app-image dist/StayAwake \
@@ -172,6 +257,7 @@ jobs:
               --win-menu
 
           elif [ "$RUNNER_OS" == "macOS" ]; then
+            find "dist/StayAwake.app/Contents/app" -type f \( -name "*.dylib" -o -name "*.jnilib" \) -exec codesign --force --sign - {} +
             codesign --force --deep --sign - "dist/StayAwake.app"
 
             ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "out/StayAwake-${VERSION}-macos-arm64.zip"
@@ -207,7 +293,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [ build-jar, build-native ]
+    needs: [build-jar, build-native]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
