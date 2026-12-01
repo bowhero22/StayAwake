@@ -45,7 +45,6 @@ jobs:
           JAR_NAME=$(basename "$JAR_PATH")
           VERSION=$(echo "$JAR_NAME" | sed -E 's/StayAwake-(.+)-all\.jar/\1/')
 
-          # 태그 푸시 시 Git 태그 버전과 Gradle 빌드 버전 일치 여부 검증
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG_VER="${GITHUB_REF_NAME#v}"
             if [ "$TAG_VER" != "$VERSION" ]; then
@@ -54,7 +53,6 @@ jobs:
             fi
           fi
 
-          # jpackage 요구사항 충족: X.Y.Z 형식 및 첫 번째 숫자 >= 1 보장
           RAW_VER=$(echo "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo "1.0.0")
           IFS='.' read -r MAJOR MINOR PATCH <<< "$RAW_VER"
           MAJOR=${MAJOR:-1}
@@ -128,14 +126,12 @@ jobs:
           JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
           mkdir -p dist out
 
-          # Fat JAR 바이트코드 분석으로 실제 의존 자바 모듈 자동 추출
           DETECTED_MODULES=$(jdeps \
             --multi-release 21 \
             --ignore-missing-deps \
             --print-module-deps \
             "jpackage-input/${JAR_NAME}" | tr -d '\r')
 
-          # jdeps 정적 분석이 감지하지 못하는 ServiceLoader 기반 런타임 모듈 보완
           EXTRA_MODULES="jdk.crypto.ec"
           if [ -n "$DETECTED_MODULES" ]; then
             MODULES=$(echo "${DETECTED_MODULES},${EXTRA_MODULES}" | tr ',' '\n' | grep -v '^$' | sort -u | paste -sd ',' -)
@@ -176,7 +172,6 @@ jobs:
               --win-menu
 
           elif [ "$RUNNER_OS" == "macOS" ]; then
-            # Apple Silicon Gatekeeper 차단을 완화하기 위해 아카이브 및 DMG 패키징 전에 Ad-hoc 서명 수행
             codesign --force --deep --sign - "dist/StayAwake.app"
 
             ditto -c -k --sequesterRsrc --keepParent "dist/StayAwake.app" "out/StayAwake-${VERSION}-macos-arm64.zip"
