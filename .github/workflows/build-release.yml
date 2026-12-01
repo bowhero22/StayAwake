@@ -121,72 +121,48 @@ jobs:
             }
           }
 
-      - name: Extract JNativeHook Native Library from Fat JAR
+      - name: Extract Platform Native Library from Built JAR
         shell: bash
         run: |
           set -euo pipefail
           JAR_NAME="${{ needs.build-jar.outputs.jar_name }}"
-          WORK_TMP="$(pwd)/.jnh-work"
+          WORK_TMP=".jnh-extract"
           mkdir -p "$WORK_TMP"
           trap 'rm -rf "$WORK_TMP"' EXIT
 
           if [ "$RUNNER_OS" == "Windows" ]; then
-            OS_SEG="windows"
-            ARCH_SEG="x86_64"
-            LIB_FILE="JNativeHook.dll"
+            MATCH_REGEX='(windows|win).*(x86_64|amd64|x64).*JNativeHook[^/]*\.dll$'
+            OUT_NAME="JNativeHook.dll"
           elif [ "$RUNNER_OS" == "macOS" ]; then
-            OS_SEG="darwin"
-            ARCH_SEG="arm64"
-            LIB_FILE="libJNativeHook.dylib"
+            MATCH_REGEX='(darwin|macos|osx).*(arm64|aarch64|universal).*libJNativeHook[^/]*\.(dylib|jnilib)$'
+            OUT_NAME="libJNativeHook.dylib"
           else
-            OS_SEG="linux"
-            ARCH_SEG="x86_64"
-            LIB_FILE="libJNativeHook.so"
+            MATCH_REGEX='linux.*(x86_64|amd64|x64).*libJNativeHook[^/]*\.so$'
+            OUT_NAME="libJNativeHook.so"
           fi
 
-          cat << 'EOF' > "$WORK_TMP/ExtractJnh.java"
-          import java.io.InputStream;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.nio.file.StandardCopyOption;
-          import java.util.Enumeration;
-          import java.util.jar.JarEntry;
-          import java.util.jar.JarFile;
+          # JAR를 실행하지 않고 내부 아카이브 목록에서 플랫폼별 네이티브 라이브러리만 탐색
+          ENTRY=$(jar tf "jpackage-input/${JAR_NAME}" \
+            | tr -d '\r' \
+            | grep -iE "$MATCH_REGEX" \
+            | head -n 1 || true)
 
-          public class ExtractJnh {
-              public static void main(String[] args) throws Exception {
-                  Path jarPath = Path.of(args[0]);
-                  String suffix = "/" + args[1] + "/" + args[2] + "/" + args[3];
-                  Path outPath = Path.of(args[4]);
+          if [ -z "$ENTRY" ]; then
+            echo "Error: Could not find JNativeHook native library for ${RUNNER_OS} in ${JAR_NAME}"
+            echo "Available native entries in JAR:"
+            jar tf "jpackage-input/${JAR_NAME}" | tr -d '\r' | grep -iE '\.(dll|so|dylib|jnilib)$' || true
+            exit 1
+          fi
 
-                  try (JarFile jar = new JarFile(jarPath.toFile())) {
-                      Enumeration<JarEntry> entries = jar.entries();
-                      while (entries.hasMoreElements()) {
-                          JarEntry entry = entries.nextElement();
-                          String name = entry.getName().replace('\\', '/');
-                          if (!entry.isDirectory() && name.endsWith(suffix)) {
-                              try (InputStream in = jar.getInputStream(entry)) {
-                                  Files.copy(in, outPath, StandardCopyOption.REPLACE_EXISTING);
-                              }
-                              System.out.println("Extracted: " + name + " -> " + outPath);
-                              return;
-                          }
-                      }
-                  }
-                  throw new IllegalStateException("Native library matching *" + suffix + " not found in " + jarPath);
-              }
-          }
-          EOF
+          echo "Extracting ${ENTRY} -> jpackage-input/${OUT_NAME}"
+          (cd "$WORK_TMP" && jar xf "../jpackage-input/${JAR_NAME}" "$ENTRY")
+          cp -f "${WORK_TMP}/${ENTRY}" "jpackage-input/${OUT_NAME}"
 
-          javac -d "$WORK_TMP" "$WORK_TMP/ExtractJnh.java"
-          java -cp "$WORK_TMP" ExtractJnh \
-            "jpackage-input/${JAR_NAME}" \
-            "$OS_SEG" \
-            "$ARCH_SEG" \
-            "$LIB_FILE" \
-            "jpackage-input/${LIB_FILE}"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            chmod 755 "jpackage-input/${OUT_NAME}"
+          fi
 
-          echo "Files in jpackage-input:"
+          echo "Files in jpackage-input (embedded into app directory):"
           find jpackage-input -type f
 
       - name: Build Portable App Image & Installers
@@ -217,7 +193,7 @@ jobs:
             EXTRA_OPTS+=(--java-options "-Dapple.awt.UIElement=true" --mac-package-identifier "com.stayawake.app")
           fi
 
-          # 주의: '$APPDIR'는 jpackage 런처가 런타임에 해석하므로 반드시 작은따옴표로 감싸야 합니다.
+          # '$APPDIR'는 jpackage 런처가 런타임에 해석하므로 작은따옴표 유지 필수
           jpackage \
             --type app-image \
             --input jpackage-input \
@@ -232,7 +208,7 @@ jobs:
             --java-options '-Djnativehook.lib.path=$APPDIR' \
             "${EXTRA_OPTS[@]}"
 
-          # OS별 app 폴더 내부에 네이티브 라이브러리와 StayAwake.cfg 옵션이 들어갔는지 검증
+          # OS별 app 폴더 내부에 네이티브 라이브러리와 .cfg 설정이 내장되었는지 검증
           if [ "$RUNNER_OS" == "macOS" ]; then
             APP_DIR="dist/StayAwake.app/Contents/app"
             EXPECTED_LIB="libJNativeHook.dylib"
