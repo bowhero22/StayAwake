@@ -1,12 +1,39 @@
 # StayAwake
 
-**StayAwake** is a lightweight, cross-platform system tray utility designed to keep your computer awake and prevent unwanted display shutdowns or system sleep.
+**A lightweight, cross-platform alternative to Microsoft PowerToys Awake, Caffeine, and Amphetamine.**
 
-Whether you're running a long-running task, downloading large files, monitoring a background process, or simply need your computer to stay awake, StayAwake provides flexible control over your system's power state through an intuitive system tray interface.
+**StayAwake** is a system tray utility for **Windows**, **macOS**, and **Linux** that prevents unwanted display shutdowns and system sleep, featuring countdown timers, process exit monitoring, battery safeguards, and global hotkeys.
 
-Available for **Windows**, **macOS**, and **Linux**, StayAwake offers multiple operating modes, configurable timers, process monitoring, battery safeguards, global hotkeys, and automatic startup.
+Whether you are running a long build, downloading large files, rendering media, or giving a presentation, StayAwake gives you flexible, low-overhead control over your computer's power state directly from the system tray.
 
 Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-<version>-all.jar`).
+
+---
+
+## Why StayAwake?
+
+Existing sleep-prevention utilities tend to force a trade-off between platform availability and automation features:
+
+- **Microsoft PowerToys Awake** works well on Windows, but it is Windows-only and lacks process exit monitoring, configurable battery cutoffs, and dedicated global hotkeys.
+- **Caffeine** is simple and lightweight, but relies on separate, platform-specific implementations and lacks process monitoring, battery protection, and global shortcuts.
+- **Amphetamine** offers rich automation (process triggers, battery rules, hotkeys), but it is closed-source and strictly limited to macOS.
+- **Linux workflows** often require manual CLI invocations (`systemd-inhibit`) or desktop-specific applets without unified timer, battery, or process rules.
+
+**StayAwake** brings all of these capabilities together in a single, open-source system tray application that behaves consistently across **Windows**, **macOS**, and **Linux**.
+
+### Feature Comparison
+
+| Feature | StayAwake | PowerToys Awake | Caffeine | Amphetamine |
+| :--- | :---: | :---: | :---: | :---: |
+| **Supported Platforms** | **Windows, macOS, Linux** | Windows only | macOS *(separate 3rd-party ports on Win/Linux)* | macOS only |
+| **Display & System Sleep Prevention** | **Yes** | Yes | Yes | Yes |
+| **Timed / Countdown Mode** | **Yes** | Yes | Yes | Yes |
+| **Process Exit Monitoring** | **Yes** | No | No | Yes *(via Triggers)* |
+| **Battery Threshold Safeguard** | **Yes** *(with override prompt)* | No | No | Yes |
+| **Global Hotkeys** | **Yes** *(Win, macOS, Linux X11)* | No | No | Yes |
+| **Launch at Login (Auto-Start)** | **Yes** | Yes | Yes | Yes |
+| **Portable / No-Install Option** | **Yes** *(Portable archives & Fat JAR)* | No | Varies by port | No *(App Store only)* |
+| **Open Source** | **Yes** *(The Unlicense)* | Yes *(MIT)* | No *(Proprietary)* | No *(Proprietary)* |
 
 ---
 
@@ -218,13 +245,13 @@ macOS blocks global keyboard listeners unless explicit privacy permissions are g
 
 1. Open **System Settings** → **Privacy & Security**.
 2. Enable the application under both:
-  - **Accessibility**
-  - **Input Monitoring**
+   - **Accessibility**
+   - **Input Monitoring**
 3. Authorize the appropriate executable:
-  - **When using the Native App (`StayAwake.app`):** Add **StayAwake** (`/Applications/StayAwake.app`) to both **Accessibility** and **Input Monitoring**.
+   - **When using the Native App (`StayAwake.app`):** Add **StayAwake** (`/Applications/StayAwake.app`) to both **Accessibility** and **Input Monitoring**.
      > **Note on App Updates:** Because releases are ad-hoc signed, updating `StayAwake.app` to a new version changes its code signature hash. If global hotkeys stop working after an update, remove `StayAwake` (using the `-` button) or toggle it off and back on in both **Accessibility** and **Input Monitoring**, then restart the app.
-- **When running the Fat JAR via Terminal:** Authorize your terminal application (`Terminal.app`, `iTerm.app`, etc.).
-- **When running the Fat JAR with Auto-Start (`LaunchAgents`):** macOS `launchd` invokes the `java` binary directly (`$JAVA_HOME/bin/java`). Add that `java` binary to both **Accessibility** and **Input Monitoring**.
+   - **When running the Fat JAR via Terminal:** Authorize your terminal application (`Terminal.app`, `iTerm.app`, etc.).
+   - **When running the Fat JAR with Auto-Start (`LaunchAgents`):** macOS `launchd` invokes the `java` binary directly (`$JAVA_HOME/bin/java`). Add that `java` binary to both **Accessibility** and **Input Monitoring**.
 4. Completely restart StayAwake after changing permissions.
 
 ### 4. Verifying Sleep Prevention
