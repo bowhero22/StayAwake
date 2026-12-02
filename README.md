@@ -7,6 +7,12 @@ Whether you're running a long-running task, downloading large files, monitoring 
 Available for **Windows**, **macOS**, and **Linux**, StayAwake offers multiple operating modes, configurable timers, process monitoring, battery safeguards, global hotkeys, and automatic startup.
 
 Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-<version>-all.jar`).
+<img width="227" height="116" alt="{248F4519-AAD2-4879-8FDE-2BA726F65AC9}" src="https://github.com/user-attachments/assets/8bcb9253-3ce7-4281-8e15-72fe71af69c8" />
+<img width="235" height="132" alt="{1F3912DF-D98D-4915-B625-6AC3964E24B9}" src="https://github.com/user-attachments/assets/752c0bf2-933d-4501-a93f-cdd8a9b7288a" />
+<img width="391" height="279" alt="{7E902036-E0A6-416A-BA96-3E411A7034C2}" src="https://github.com/user-attachments/assets/99f8af95-2388-4128-a857-3c3e4d8be980" />
+<img width="389" height="278" alt="{02105E78-412D-406D-9787-EB37539EEAD8}" src="https://github.com/user-attachments/assets/2285b336-4f69-4dfd-bcb0-f2cfd78373b3" />
+<img width="392" height="282" alt="{861CF123-518B-4AE3-8460-5B8F7C4BEF01}" src="https://github.com/user-attachments/assets/aa6745b4-f2dc-4661-aa08-4a153f7654ee" />
+
 
 ---
 
