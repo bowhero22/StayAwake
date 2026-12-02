@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: '실행할 대상 플랫폼 선택'
+        description: 'Build platforms'
         type: choice
         default: all
         options:
