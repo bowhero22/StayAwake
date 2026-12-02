@@ -5,7 +5,7 @@
 ![Build](https://img.shields.io/badge/build-passing-2EA44F?style=flat-square)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4?style=flat-square)
 ![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
-![License](https://img.shields.io/badge/license-The%20Unlicense-2EA44F?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-2EA44F?style=flat-square)
 
 **StayAwake** is a system tray utility for **Windows**, **macOS**, and **Linux** that prevents unwanted display shutdowns and system sleep—complete with countdown timers, process exit monitoring, battery safeguards, and global hotkeys.
 
@@ -70,7 +70,7 @@ Existing sleep-prevention utilities tend to force a trade-off between operating 
 | **Global Hotkeys** | ✅ *(Win, macOS, Linux X11)* | ❌ | ❌ | ✅ |
 | **Launch at Login (Auto-Start)** | ✅ | ✅ | ✅ | ✅ |
 | **Portable / No-Install Option** | ✅ *(Portable archives & Fat JAR)* | ❌ | ⚠️ *(Varies by port)* | ❌ *(App Store only)* |
-| **Open Source** | ✅ *(The Unlicense)* | ✅ *(MIT)* | ❌ *(Proprietary)* | ❌ *(Proprietary)* |
+| **Open Source** | ✅ *(MIT)* | ✅ *(MIT)* | ❌ *(Proprietary)* | ❌ *(Proprietary)* |
 
 ### How It Works (Under the Hood)
 
@@ -496,5 +496,5 @@ If you move or rename the application directory or JAR file later (or switch bet
 
 ## License & Third-Party Notices
 
-- **Project License:** StayAwake is released into the public domain under [The Unlicense](LICENSE).
+- **Project License:** StayAwake is licensed under the [MIT License](LICENSE).
 - **Third-Party Libraries:** This project bundles open-source libraries including FlatLaf, RxJava 3, JNA, JNativeHook, Jackson, SLF4J, and Logback. Full copyright notices and license details are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) and bundled inside `META-INF/THIRD-PARTY-LICENSES.txt` within the packaged JAR.
