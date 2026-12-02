@@ -11,8 +11,6 @@
 
 Whether you are running a long build, downloading large files, rendering media, or giving a presentation, StayAwake gives you flexible, low-overhead control over your computer's power state directly from the system tray.
 
-👉 **[Download the Latest Release](../../releases/latest)** *(Package managers, native installers, and portable binaries include a bundled Java runtime—no separate Java installation required.)*
-
 <p align="center">
   <img src=".github/assets/timermode.png" alt="StayAwake System Tray Menu & Timer Mode" width="420" />
 </p>
