@@ -10,26 +10,6 @@ Distributed as **native installers and portable binaries** (with a bundled Java 
 
 ---
 
-## Screenshots
-
-### Tray & Quick Controls
-
-| System Tray / Quick View 1 | System Tray / Quick View 2 |
-| :---: | :---: |
-| <img src="[https://github.com/user-attachments/assets/8bcb9253-3ce7-4281-8e15-72fe71af69c8](https://github.com/user-attachments/assets/8bcb9253-3ce7-4281-8e15-72fe71af69c8)" alt="StayAwake tray or compact view screenshot 1" width="320" /> | <img src="[https://github.com/user-attachments/assets/752c0bf2-933d-4501-a93f-cdd8a9b7288a](https://github.com/user-attachments/assets/752c0bf2-933d-4501-a93f-cdd8a9b7288a)" alt="StayAwake tray or compact view screenshot 2" width="320" /> |
-
-### Modes, Settings & Configuration
-
-| Window View 1 | Window View 2 |
-| :---: | :---: |
-| <img src="[https://github.com/user-attachments/assets/99f8af95-2388-4128-a857-3c3e4d8be980](https://github.com/user-attachments/assets/99f8af95-2388-4128-a857-3c3e4d8be980)" alt="StayAwake window screenshot 1" width="400" /> | <img src="[https://github.com/user-attachments/assets/2285b336-4f69-4dfd-bcb0-f2cfd78373b3](https://github.com/user-attachments/assets/2285b336-4f69-4dfd-bcb0-f2cfd78373b3)" alt="StayAwake window screenshot 2" width="400" /> |
-
-| Window View 3 | |
-| :---: | :---: |
-| <img src="[https://github.com/user-attachments/assets/aa6745b4-f2dc-4661-aa08-4a153f7654ee](https://github.com/user-attachments/assets/aa6745b4-f2dc-4661-aa08-4a153f7654ee)" alt="StayAwake window screenshot 3" width="400" /> | |
-
----
-
 ## Features
 
 ### Flexible Awake Modes
