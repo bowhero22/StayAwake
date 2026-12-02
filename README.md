@@ -29,9 +29,10 @@ Whether you are running a long build, downloading large files, rendering media, 
   - [Key Highlights](#key-highlights)
 - [Screenshots](#screenshots)
 - [Download & Installation](#download--installation)
-  - [Option 1: Package Managers](#option-1-package-managers-recommended--no-java-required)
-  - [Option 2: Native Installers & Portable Binaries](#option-2-native-installers--portable-binaries-no-java-required)
-  - [Option 3: Standalone Fat JAR](#option-3-standalone-fat-jar-cross-platform--intel-mac--other-architectures)
+  - [Windows](#windows)
+  - [macOS](#macos)
+  - [Linux](#linux)
+  - [Standalone Fat JAR (Cross-Platform)](#standalone-fat-jar-cross-platform)
   - [Building from Source](#building-from-source-optional)
   - [Data, Logs & Single-Instance Lock](#data-logs--single-instance-lock)
 - [Windows Setup & Notes](#windows-setup--notes)
@@ -140,32 +141,67 @@ StayAwake provides three ways to control your computer's sleep behavior:
 
 ## Download & Installation
 
-### Option 1: Package Managers (Recommended — No Java Required)
+All native distributions (package managers, installers, and portable archives) include a bundled Java runtime built with `jpackage`—**no separate Java installation is required**.
 
-All package manager distributions install the native build with an embedded Java runtime.
+| Platform | Architecture | Package Manager (Recommended) | Direct Installer / Package | Portable Archive |
+| :--- | :--- | :--- | :--- | :--- |
+| **Windows** | `x64` | **Winget** / **Scoop** | `StayAwake-<version>.msi` | `StayAwake-<version>-windows-x64.zip` |
+| **macOS** | Apple Silicon (`arm64`) | **Homebrew Cask** | `StayAwake-<version>.dmg` | `StayAwake-<version>-macos-arm64.zip` |
+| **Linux** | `x64` (`amd64`) | **AUR** (`stayawake-bin`) | `stayawake_<version>-1_amd64.deb`<br>`stayawake-<version>-1.x86_64.rpm` | `StayAwake-<version>-linux-x64.tar.gz` |
+| **Other** | Intel Mac / Linux `arm64` / Any | — | — | `StayAwake-<version>-all.jar` *(Requires Java 21+)* |
 
-**Windows (Winget):**
+All direct download files are available on the **[GitHub Releases](../../releases/latest)** page.
+
+---
+
+### Windows
+
+**1. Winget (Recommended):**
 
 ```powershell
 winget install bowhero22.StayAwake
 ```
 
-**Windows (Scoop):**
+**2. Scoop:**
 
 ```powershell
 scoop bucket add bowhero22 [https://github.com/bowhero22/scoop-bucket](https://github.com/bowhero22/scoop-bucket)
 scoop install stayawake
 ```
 
-**macOS (Homebrew — Apple Silicon `arm64`):**
+**3. MSI Installer or Portable ZIP:**
+
+- **Installer:** Download `StayAwake-<version>.msi` from [GitHub Releases](../../releases/latest) and run it (supports custom install directory and Start Menu shortcut).
+- **Portable:** Download `StayAwake-<version>-windows-x64.zip`, extract it to a permanent folder, and launch `StayAwake.exe`.
+
+---
+
+### macOS
+
+*(Native builds target Apple Silicon `arm64`. For Intel Macs `x86_64`, use the [Standalone Fat JAR](#standalone-fat-jar-cross-platform).)*
+
+**1. Homebrew Cask (Recommended):**
 
 ```bash
 brew install --cask bowhero22/tap/stayawake
 ```
 
-*(Tip: Add `--no-quarantine` to skip macOS Gatekeeper quarantine prompts on first launch. See [macOS Setup & Notes](#macos-setup--notes) for details.)*
+> **Tip:** Add `--no-quarantine` (`brew install --cask --no-quarantine bowhero22/tap/stayawake`) to skip macOS Gatekeeper quarantine prompts on first launch.
 
-**Arch Linux (AUR — `x86_64`):**
+**2. DMG Disk Image or Portable ZIP:**
+
+- **DMG:** Download `StayAwake-<version>.dmg` from [GitHub Releases](../../releases/latest), open it, and drag `StayAwake.app` into `/Applications`.
+- **Portable ZIP:** Download `StayAwake-<version>-macos-arm64.zip`, extract it, and move `StayAwake.app` to `/Applications`.
+
+*(See [macOS Setup & Notes](#macos-setup--notes) for first-run Gatekeeper instructions and global hotkey permissions.)*
+
+---
+
+### Linux
+
+*(Native builds target `x64` / `amd64`. For `arm64` or other architectures, use the [Standalone Fat JAR](#standalone-fat-jar-cross-platform).)*
+
+**1. Arch Linux (AUR):**
 
 ```bash
 yay -S stayawake-bin
@@ -173,27 +209,38 @@ yay -S stayawake-bin
 paru -S stayawake-bin
 ```
 
+**2. Debian / Ubuntu (`.deb`):**
+
+Download `stayawake_<version>-1_amd64.deb` from [GitHub Releases](../../releases/latest) and install it:
+
+```bash
+sudo apt install ./stayawake_<version>-1_amd64.deb
+```
+
+**3. Fedora / RHEL (`.rpm`):**
+
+Download `stayawake-<version>-1.x86_64.rpm` from [GitHub Releases](../../releases/latest) and install it:
+
+```bash
+sudo dnf install ./stayawake-<version>-1.x86_64.rpm
+```
+
+**4. Portable Archive (`.tar.gz` — Any Distro):**
+
+Download `StayAwake-<version>-linux-x64.tar.gz` from [GitHub Releases](../../releases/latest), extract it, and run the launcher:
+
+```bash
+tar -xzf StayAwake-<version>-linux-x64.tar.gz
+./StayAwake/bin/StayAwake
+```
+
+*(GNOME users: see [Linux Setup & Notes](#linux-setup--notes) to enable system tray icons.)*
+
 ---
 
-### Option 2: Native Installers & Portable Binaries (No Java Required)
+### Standalone Fat JAR (Cross-Platform)
 
-Download the latest release assets directly from the [GitHub Releases](../../releases/latest) page. Native packages include an embedded Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
-
-| Platform | Architecture | Installer / Package | Portable Archive |
-| :--- | :--- | :--- | :--- |
-| **Windows** | `x64` | `StayAwake-<version>.msi` | `StayAwake-<version>-windows-x64.zip` |
-| **macOS** | Apple Silicon (`arm64`) | `StayAwake-<version>.dmg` | `StayAwake-<version>-macos-arm64.zip` |
-| **Linux** | `x64` (`amd64`) | `stayawake_<version>-1_amd64.deb`<br>`stayawake-<version>-1.x86_64.rpm` | `StayAwake-<version>-linux-x64.tar.gz` |
-
-- **Windows:** Run the `.msi` installer (supports custom install directory and Start Menu shortcut), or extract the `.zip` archive and launch `StayAwake.exe`.
-- **macOS:** Open the `.dmg` image (or extract the `.zip` archive) and move `StayAwake.app` to `/Applications`. *(See [macOS Setup & Notes](#macos-setup--notes) for first-run Gatekeeper instructions.)*
-- **Linux:** Install the `.deb` or `.rpm` package for desktop menu integration, or extract the `.tar.gz` archive and run `StayAwake/bin/StayAwake`.
-
----
-
-### Option 3: Standalone Fat JAR (Cross-Platform / Intel Mac / Other Architectures)
-
-If you use an Intel Mac (`x86_64`), Linux `arm64`, or prefer running StayAwake on an existing JDK, use the standalone `StayAwake-<version>-all.jar`.
+Use `StayAwake-<version>-all.jar` from [GitHub Releases](../../releases/latest) if you are on an Intel Mac (`x86_64`), Linux `arm64`, or prefer running StayAwake on an existing JDK.
 
 #### 1. Java Runtime Requirements
 
@@ -385,24 +432,7 @@ Check your current session type:
 echo $XDG_SESSION_TYPE
 ```
 
-### 2. Package Installation & Enabling System Tray Icons on GNOME
-
-**Installing Native Packages (includes bundled Java runtime):**
-
-```bash
-# Arch Linux (AUR)
-yay -S stayawake-bin
-
-# Debian / Ubuntu
-sudo apt install ./stayawake_1.0.0-1_amd64.deb
-
-# Fedora / RHEL
-sudo dnf install ./stayawake-1.0.0-1.x86_64.rpm
-```
-
-*(If running the standalone Fat JAR instead, install `openjdk-21-jre` on Debian/Ubuntu, `java-21-openjdk` on Fedora, or `jre21-openjdk` on Arch Linux.)*
-
-**Enabling Tray Icons on GNOME:**
+### 2. Enabling System Tray Icons on GNOME
 
 Modern GNOME desktops (such as Ubuntu) hide AppIndicator tray icons by default. Install the AppIndicator extension if the tray icon does not appear:
 
@@ -416,6 +446,8 @@ sudo dnf install gnome-shell-extension-appindicator
 # Arch Linux
 sudo pacman -S gnome-shell-extension-appindicator
 ```
+
+*(If running the standalone Fat JAR instead of a native package, also ensure a full desktop JRE is installed: `openjdk-21-jre` on Debian/Ubuntu, `java-21-openjdk` on Fedora, or `jre21-openjdk` on Arch Linux.)*
 
 After installing the extension:
 
