@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: 'Select Destination OS(s)'
+        description: '실행할 대상 플랫폼 선택'
         type: choice
         default: all
         options:
@@ -99,7 +99,7 @@ jobs:
                   app_dir: "dist/StayAwake/app"
                 },
                 {
-                  os: "macos-14",
+                  os: "macos-latest",
                   target: "macos-arm64",
                   lib_name: "libJNativeHook.dylib",
                   app_dir: "dist/StayAwake.app/Contents/app"
@@ -147,6 +147,7 @@ jobs:
       VERSION: ${{ needs.build-jar.outputs.version }}
       JPACKAGE_VER: ${{ needs.build-jar.outputs.jpackage_version }}
       JAR_NAME: ${{ needs.build-jar.outputs.jar_name }}
+      TARGET: ${{ matrix.target }}
       LIB_NAME: ${{ matrix.lib_name }}
       APP_DIR: ${{ matrix.app_dir }}
     steps:
@@ -186,7 +187,7 @@ jobs:
           }
           $wixBin.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Run JAR Once to Self-Extract JNativeHook
+      - name: Run JAR Once to Self-Extract JNativeHook (with Manual Fallback)
         run: |
           set -euo pipefail
           EXTRACT_TMP="$(pwd)/.jnh-extract"
@@ -202,6 +203,7 @@ jobs:
 
           cd jpackage-input
 
+          # 1) 현재 OS에서 빌드된 JAR를 1회 실행하여 JNativeHook 자가 추출 유도
           if [ "$RUNNER_OS" == "Linux" ]; then
             xvfb-run -a java -Djava.io.tmpdir="$JAVA_TMP_DIR" -jar "$JAR_NAME" > "$EXTRACT_TMP/jar.log" 2>&1 &
           else
@@ -209,10 +211,14 @@ jobs:
           fi
           APP_PID=$!
 
+          FOUND=""
           for _ in $(seq 1 15); do
             FOUND=$(find "$EXTRACT_TMP" . -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" -o -name "*JNativeHook*.jnilib" \) 2>/dev/null | head -n 1 || true)
-            if [ -n "$FOUND" ]; then
+            if [ -n "$FOUND" ] && [ -s "$FOUND" ]; then
               sleep 1
+              if [ ! "$FOUND" -ef "./${LIB_NAME}" ]; then
+                cp -f "$FOUND" "./${LIB_NAME}" 2>/dev/null || true
+              fi
               break
             fi
             if ! kill -0 "$APP_PID" 2>/dev/null; then
@@ -221,6 +227,7 @@ jobs:
             sleep 1
           done
 
+          # 2) 실행한 앱 프로세스 종료 및 파일 잠금 해제
           if [ "$RUNNER_OS" == "Windows" ]; then
             taskkill //F //T //PID "$APP_PID" 2>/dev/null || true
             pwsh -Command "
@@ -230,7 +237,7 @@ jobs:
             " 2>/dev/null || true
             sleep 2
           else
-            kill "$APP_PID" 2>/dev/null || true
+            kill -9 "$APP_PID" 2>/dev/null || true
           fi
           wait "$APP_PID" 2>/dev/null || true
 
@@ -238,55 +245,66 @@ jobs:
           cat "$EXTRACT_TMP/jar.log" || true
           echo "-------------------------"
 
-          FOUND=$(find "$EXTRACT_TMP" . -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" -o -name "*JNativeHook*.jnilib" \) 2>/dev/null | head -n 1 || true)
-          if [ -z "$FOUND" ]; then
-            echo "Triggering JNativeHook DefaultLibraryLocator self-extraction..."
-            cat << 'EOF' > "$EXTRACT_TMP/TriggerExtract.java"
-          import java.io.File;
-          import java.util.Iterator;
-
-          public class TriggerExtract {
-              public static void main(String[] args) throws Exception {
-                  String[] classes = {
-                      "com.github.kwhat.jnativehook.DefaultLibraryLocator",
-                      "org.jnativehook.DefaultLibraryLocator"
-                  };
-                  Class<?> locatorClass = null;
-                  for (String name : classes) {
-                      try {
-                          locatorClass = Class.forName(name);
-                          break;
-                      } catch (ClassNotFoundException ignored) {}
-                  }
-                  if (locatorClass == null) {
-                      throw new IllegalStateException("DefaultLibraryLocator not found in JAR");
-                  }
-                  Object locator = locatorClass.getDeclaredConstructor().newInstance();
-                  @SuppressWarnings("unchecked")
-                  Iterator<File> libs = (Iterator<File>) locatorClass.getMethod("locate").invoke(locator);
-                  while (libs.hasNext()) {
-                      System.out.println("Self-extracted: " + libs.next().getAbsolutePath());
-                  }
-              }
-          }
-          EOF
-            CP_SEP=":"
-            [ "$RUNNER_OS" == "Windows" ] && CP_SEP=";"
-            javac -cp "$JAR_NAME" -d "$EXTRACT_TMP" "$EXTRACT_TMP/TriggerExtract.java"
-            java -Djava.io.tmpdir="$JAVA_TMP_DIR" -cp "${EXTRACT_TMP}${CP_SEP}${JAR_NAME}" TriggerExtract
-            FOUND=$(find "$EXTRACT_TMP" . -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" -o -name "*JNativeHook*.jnilib" \) 2>/dev/null | head -n 1 || true)
+          if [ ! -s "./${LIB_NAME}" ] && [ -n "$FOUND" ] && [ -s "$FOUND" ] && [ ! "$FOUND" -ef "./${LIB_NAME}" ]; then
+            cp -f "$FOUND" "./${LIB_NAME}"
           fi
 
-          if [ -z "$FOUND" ] || [ ! -s "$FOUND" ]; then
-            echo "Error: Failed to self-extract JNativeHook native library!"
+          if [ -s "./${LIB_NAME}" ]; then
+            echo "JNativeHook self-extracted successfully via JAR run: ${LIB_NAME}"
+          else
+            # 3) 자가 추출 미수행 시 JAR 내부에서 OS/아키텍처에 맞는 바이너리 직접 추출(manual fallback)
+            echo "::warning::Self-extraction did not produce ${LIB_NAME}. Falling back to manual extraction from ${JAR_NAME}..."
+            ENTRIES=$(jar tf "$JAR_NAME" | tr -d '\r')
+            JAR_ENTRY=""
+
+            case "$TARGET" in
+              windows-x64)
+                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(windows|win).*(x86_64|amd64|x64).*JNativeHook\.dll$' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | grep -ivE '/(x86|i386|arm)' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | head -n 1 || true)
+                ;;
+              macos-arm64)
+                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*(arm64|aarch64).*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*universal.*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx)/[^/]*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+                ;;
+              linux-x64)
+                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*(x86_64|amd64|x64).*JNativeHook\.so$' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*JNativeHook\.so$' | grep -ivE '/(x86|i386|arm|aarch64)' | head -n 1 || true)
+                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.so$' | head -n 1 || true)
+                ;;
+            esac
+
+            if [ -z "$JAR_ENTRY" ]; then
+              echo "Error: Matching JNativeHook binary for ${TARGET} not found inside ${JAR_NAME}!"
+              echo "Available JNativeHook entries in JAR:"
+              printf '%s\n' "$ENTRIES" | grep -i "JNativeHook" || true
+              exit 1
+            fi
+
+            echo "Manually extracting entry: ${JAR_ENTRY}"
+            JAR_ABS="$(pwd)/${JAR_NAME}"
+            if [ "$RUNNER_OS" == "Windows" ]; then
+              JAR_ABS="$(cygpath -w "$JAR_ABS")"
+            fi
+
+            mkdir -p "$EXTRACT_TMP/manual"
+            (cd "$EXTRACT_TMP/manual" && jar xf "$JAR_ABS" "$JAR_ENTRY")
+            cp -f "$EXTRACT_TMP/manual/${JAR_ENTRY}" "./${LIB_NAME}"
+          fi
+
+          if [ ! -s "./${LIB_NAME}" ]; then
+            echo "Error: Failed to prepare JNativeHook native library (${LIB_NAME})!"
             exit 1
           fi
 
-          cp -f "$FOUND" "./${LIB_NAME}"
-          find . -maxdepth 1 -type f -name "*.log" -delete 2>/dev/null || true
+          # 4) jpackage-input 내 중복 추출 파일 및 불필요한 로그 정리
+          find . -maxdepth 1 -type f \( -name "*JNativeHook*" -o -name "*.log" \) ! -name "$LIB_NAME" -delete 2>/dev/null || true
 
           if [ "$RUNNER_OS" != "Windows" ]; then
             chmod 755 "./${LIB_NAME}"
+            file "./${LIB_NAME}" || true
           fi
 
           echo "Prepared jpackage-input contents:"
@@ -318,6 +336,7 @@ jobs:
             EXTRA_OPTS+=(--java-options "-Dapple.awt.UIElement=true" --mac-package-identifier "com.stayawake.app")
           fi
 
+          # '$APPDIR'는 jpackage 런처가 런타임에 해석하므로 작은따옴표 유지 필수
           jpackage \
             --type app-image \
             --input jpackage-input \
@@ -359,6 +378,7 @@ jobs:
             exit 1
           }
 
+          # --win-upgrade-uuid는 덮어쓰기 업그레이드를 위해 프로젝트 고정값 유지
           jpackage `
             --type msi `
             --app-image dist/StayAwake `
