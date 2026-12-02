@@ -165,7 +165,7 @@ winget install bowhero22.StayAwake
 **2. Scoop:**
 
 ```powershell
-scoop bucket add bowhero22 https://github.com/bowhero22/scoop-bucket https://github.com/bowhero22/scoop-bucket
+scoop bucket add bowhero22 https://github.com/bowhero22/scoop-bucket
 scoop install stayawake
 ```
 
