@@ -2,6 +2,7 @@
 
 **A lightweight, cross-platform alternative to Microsoft PowerToys Awake, Caffeine, and Amphetamine.**
 
+![Build](https://img.shields.io/badge/build-passing-2EA44F?style=flat-square)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4?style=flat-square)
 ![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
 ![License](https://img.shields.io/badge/license-The%20Unlicense-2EA44F?style=flat-square)
