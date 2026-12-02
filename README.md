@@ -2,17 +2,50 @@
 
 **A lightweight, cross-platform alternative to Microsoft PowerToys Awake, Caffeine, and Amphetamine.**
 
-**StayAwake** is a system tray utility for **Windows**, **macOS**, and **Linux** that prevents unwanted display shutdowns and system sleep, featuring countdown timers, process exit monitoring, battery safeguards, and global hotkeys.
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4?style=flat-square)
+![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
+![License](https://img.shields.io/badge/license-The%20Unlicense-2EA44F?style=flat-square)
+
+**StayAwake** is a system tray utility for **Windows**, **macOS**, and **Linux** that prevents unwanted display shutdowns and system sleep—complete with countdown timers, process exit monitoring, battery safeguards, and global hotkeys.
 
 Whether you are running a long build, downloading large files, rendering media, or giving a presentation, StayAwake gives you flexible, low-overhead control over your computer's power state directly from the system tray.
 
-Distributed as **native installers and portable binaries** (with a bundled Java runtime—no separate Java installation required) as well as a cross-platform standalone executable **Fat JAR** (`StayAwake-<version>-all.jar`).
+👉 **[Download the Latest Release](../../releases/latest)** *(Native installers & portable binaries include a bundled Java runtime—no separate Java installation required.)*
+
+<p align="center">
+  <img src=".github/assets/timermode.png" alt="StayAwake System Tray Menu & Timer Mode" width="420" />
+</p>
+
+---
+
+## Table of Contents
+
+- [Why StayAwake?](#why-stayawake)
+  - [Feature Comparison](#feature-comparison)
+  - [How It Works (Under the Hood)](#how-it-works-under-the-hood)
+- [Features](#features)
+  - [Flexible Awake Modes](#flexible-awake-modes)
+  - [Key Highlights](#key-highlights)
+- [Screenshots](#screenshots)
+- [Download & Installation](#download--installation)
+  - [Option 1: Native Installers & Portable Binaries](#option-1-native-installers--portable-binaries-recommended--no-java-required)
+  - [Option 2: Standalone Fat JAR](#option-2-standalone-fat-jar-cross-platform--intel-mac--other-architectures)
+  - [Building from Source](#building-from-source-optional)
+  - [Data, Logs & Single-Instance Lock](#data-logs--single-instance-lock)
+- [Windows Setup & Notes](#windows-setup--notes)
+- [macOS Setup & Notes](#macos-setup--notes)
+- [Linux Setup & Notes](#linux-setup--notes)
+- [General Features & Troubleshooting (FAQ)](#general-features--troubleshooting-faq)
+  - [Battery Safeguard & Warning Override](#battery-safeguard--warning-override)
+  - [Auto-Start Path Requirements](#auto-start-path-requirements)
+  - [Quick Troubleshooting Checklist](#quick-troubleshooting-checklist)
+- [License & Third-Party Notices](#license--third-party-notices)
 
 ---
 
 ## Why StayAwake?
 
-Existing sleep-prevention utilities tend to force a trade-off between platform availability and automation features:
+Existing sleep-prevention utilities tend to force a trade-off between operating system support and automation features:
 
 - **Microsoft PowerToys Awake** works well on Windows, but it is Windows-only and lacks process exit monitoring, configurable battery cutoffs, and dedicated global hotkeys.
 - **Caffeine** is simple and lightweight, but relies on separate, platform-specific implementations and lacks process monitoring, battery protection, and global shortcuts.
@@ -25,15 +58,28 @@ Existing sleep-prevention utilities tend to force a trade-off between platform a
 
 | Feature | StayAwake | PowerToys Awake | Caffeine | Amphetamine |
 | :--- | :---: | :---: | :---: | :---: |
-| **Supported Platforms** | **Windows, macOS, Linux** | Windows only | macOS *(separate 3rd-party ports on Win/Linux)* | macOS only |
+| **Supported Platforms** | **Windows, macOS, Linux** | Windows only | macOS *(3rd-party ports on Win/Linux)* | macOS only |
+| **Native OS Power APIs** | ✅ | ✅ | ✅ | ✅ |
 | **Display & System Sleep Prevention** | ✅ | ✅ | ✅ | ✅ |
 | **Timed / Countdown Mode** | ✅ | ✅ | ✅ | ✅ |
 | **Process Exit Monitoring** | ✅ | ❌ | ❌ | ✅ *(via Triggers)* |
 | **Battery Threshold Safeguard** | ✅ *(with override prompt)* | ❌ | ❌ | ✅ |
 | **Global Hotkeys** | ✅ *(Win, macOS, Linux X11)* | ❌ | ❌ | ✅ |
 | **Launch at Login (Auto-Start)** | ✅ | ✅ | ✅ | ✅ |
-| **Portable / No-Install Option** | ✅ *(Portable archives & Fat JAR)* | ❌ | Varies by port | ❌ *(App Store only)* |
+| **Portable / No-Install Option** | ✅ *(Portable archives & Fat JAR)* | ❌ | ⚠️ *(Varies by port)* | ❌ *(App Store only)* |
 | **Open Source** | ✅ *(The Unlicense)* | ✅ *(MIT)* | ❌ *(Proprietary)* | ❌ *(Proprietary)* |
+
+### How It Works (Under the Hood)
+
+StayAwake prioritizes official operating-system power management APIs rather than relying on cursor macros:
+
+| Operating System | Primary Native Mechanism | Automatic Fallback |
+| :--- | :--- | :--- |
+| **Windows** | `SetThreadExecutionState` (`DISPLAY` & `SYSTEM` requests) | `java.awt.Robot` micro-movement |
+| **macOS** | `IOPMAssertionCreateWithName` (`PreventUserIdleDisplaySleep` & `PreventUserIdleSystemSleep`) | `java.awt.Robot` micro-movement |
+| **Linux** | `systemd-inhibit` (pipe-bound sleep inhibitor lock) | `java.awt.Robot` micro-movement (X11) |
+
+- **Non-Intrusive `Robot` Fallback:** If a native OS power API call fails or is restricted in a given environment, StayAwake automatically falls back to a subtle `java.awt.Robot` micro-movement (0–1 px) to keep the session active without interfering with your mouse cursor, typing, or active applications.
 
 ---
 
@@ -41,7 +87,7 @@ Existing sleep-prevention utilities tend to force a trade-off between platform a
 
 ### Flexible Awake Modes
 
-StayAwake provides three ways to control your computer's sleep behavior.
+StayAwake provides three ways to control your computer's sleep behavior:
 
 - **Manual Mode**
   - Toggle sleep prevention on or off whenever needed.
@@ -58,40 +104,41 @@ StayAwake provides three ways to control your computer's sleep behavior.
   - Automatically disable sleep prevention when the monitored process exits.
   - Ideal for rendering, compilation, encoding, backups, and other long-running operations.
 
-### Additional Features
+### Key Highlights
 
 - **System Tray Integration** — Control sleep prevention directly from the system tray without keeping a conventional application window open.
 - **Display & System Sleep Prevention** — Prevent both display idle shutdown and system sleep while active.
-- **Countdown Timer** — Configure a duration and let StayAwake automatically deactivate when the timer expires.
-- **Process Exit Monitoring** — Automatically release sleep prevention when a selected process terminates.
-- **Battery Safeguard** — Automatically disable or restrict sleep prevention when battery charge reaches a configurable threshold.
-- **Battery Warning Override** — Explicitly confirm continued operation when the battery threshold is reached.
-- **Global Hotkeys** — Control sleep prevention using configurable system-wide keyboard shortcuts.
+- **Battery Safeguard & Warning Override** — Automatically disable or block sleep prevention when battery charge drops to a configurable threshold, with an explicit override option when needed.
+- **Global Hotkeys** — Toggle sleep prevention from anywhere using configurable system-wide keyboard shortcuts.
+- **Modern UI with Light & Dark Themes** — Clean desktop interface powered by FlatLaf with customizable theme preferences.
+- **Multi-Language Support** — Switch interface languages directly in Settings.
 - **Automatic Startup** — Optionally launch StayAwake when you log in to your operating system.
-- **Persistent Configuration** — Save preferences, including theme, language, hotkeys, timer settings, and battery rules.
-- **Cross-Platform Support** — Native power-management integration for Windows, macOS, and Linux.
+- **Single-Instance Lock & Persistent Config** — Prevents duplicate background processes and saves all preferences locally.
 
 ---
 
 ## Screenshots
 
-| System Tray Icon | Tray Menu & Timer Mode |
+| System Tray Icon | Process Monitoring |
 | :---: | :---: |
-| ![System Tray Icon](.github/assets/trayicon.png) | ![Tray Menu & Timer Mode](.github/assets/timermode.png) |
+| ![System Tray Icon](.github/assets/trayicon.png) | ![Process Monitoring](.github/assets/watchprocess.png) |
 
-| Process Monitoring | General Settings |
-| :---: | :---: |
-| ![Process Monitoring](.github/assets/watchprocess.png) | ![General Settings](.github/assets/settings_general.png) |
+<details>
+<summary><strong>More Screenshots (Settings, Battery Safeguard & Live Status)</strong></summary>
 
-| Battery Safeguard | Live Status |
-| :---: | :---: |
-| ![Battery Safeguard](.github/assets/batterysafeguard.png) | ![Live Status](.github/assets/settings_status.png) |
+<br>
+
+| General Settings | Battery Safeguard | Live Status |
+| :---: | :---: | :---: |
+| ![General Settings](.github/assets/settings_general.png) | ![Battery Safeguard](.github/assets/batterysafeguard.png) | ![Live Status](.github/assets/settings_status.png) |
+
+</details>
 
 ---
 
 ## Download & Installation
 
-Download the latest release assets from the [GitHub Releases](../../releases) page.
+Download the latest release assets from the [GitHub Releases](../../releases/latest) page.
 
 ### Option 1: Native Installers & Portable Binaries (Recommended — No Java Required)
 
@@ -126,19 +173,21 @@ java -version
 
 #### 2. Launching the JAR
 
+*(Replace `1.0.0` in the examples below with your downloaded version.)*
+
 **Standard launch (macOS / Linux / Windows):**
 
 ```bash
-java -jar StayAwake-<version>-all.jar
+java -jar StayAwake-1.0.0-all.jar
 ```
 
 **Windows background launch (without keeping a terminal window open):**
 
 ```powershell
-javaw -jar StayAwake-<version>-all.jar
+javaw -jar StayAwake-1.0.0-all.jar
 ```
 
-Double-clicking `StayAwake-<version>-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
+Double-clicking `StayAwake-1.0.0-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
 
 ---
 
@@ -176,20 +225,7 @@ On Windows:
 
 ## Windows Setup & Notes
 
-### 1. SmartScreen & Windows Defender / Antivirus False Positives
-
-- **SmartScreen:** Because the `.msi` installer and `StayAwake.exe` are not signed with a commercial Authenticode certificate, Windows SmartScreen may show a *"Windows protected your PC"* prompt on first launch. Click **More info** → **Run anyway** if you trust the download source.
-- **Antivirus False Positives:** StayAwake bundles `JNativeHook` to listen for global hotkeys. Because `JNativeHook` extracts and loads a native DLL to capture global keystrokes, Windows Defender or third-party antivirus software may occasionally flag it as a keylogger and block the hotkey listener.
-
-If this happens:
-
-1. Open **Windows Security** → **Virus & threat protection** → **Manage settings**.
-2. Under **Exclusions**, click **Add or remove exclusions**.
-3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-<version>-all.jar`.
-
-Only create an exclusion if you have verified the application's origin and trust its contents.
-
-### 2. Always Showing the System Tray Icon
+### 1. Always Showing the System Tray Icon
 
 If the tray icon is hidden in the taskbar overflow menu (`^`), drag it directly onto the taskbar, or open:
 
@@ -198,7 +234,7 @@ If the tray icon is hidden in the taskbar overflow menu (`^`), drag it directly 
 - **Native App (`.msi` / `.zip`):** Switch **StayAwake** (`StayAwake.exe`) to **On**.
 - **Fat JAR:** Windows groups the tray icon under the Java executable—switch **Java(TM) Platform SE binary** (`javaw.exe`) to **On**.
 
-### 3. Verifying Sleep Prevention
+### 2. Verifying Sleep Prevention
 
 While sleep prevention is active, open an **Administrator** PowerShell or Command Prompt and run:
 
@@ -209,17 +245,35 @@ powercfg /requests
 - Confirm that `StayAwake.exe` (native build) or `java.exe` / `javaw.exe` (Fat JAR) appears under both `DISPLAY` and `SYSTEM`.
 - Disabling sleep prevention or exiting StayAwake removes the entries immediately.
 
+<details>
+<summary><strong>SmartScreen & Antivirus False-Positive Notes</strong></summary>
+
+<br>
+
+- **SmartScreen:** Because the `.msi` installer and `StayAwake.exe` are open-source community builds not signed with a commercial Authenticode certificate, Windows SmartScreen may display a *"Windows protected your PC"* prompt on first launch. Click **More info** → **Run anyway** if you downloaded the release from the official repository.
+- **Antivirus False Positives (`JNativeHook`):** StayAwake is 100% open source and bundles `JNativeHook` solely to listen for your configured global hotkeys. Because `JNativeHook` loads a native DLL to capture global keystrokes, Windows Defender or third-party antivirus software may occasionally flag it as a keylogger and block the hotkey listener.
+
+If global hotkeys are blocked by your antivirus:
+
+1. Open **Windows Security** → **Virus & threat protection** → **Manage settings**.
+2. Under **Exclusions**, click **Add or remove exclusions**.
+3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-<version>-all.jar`.
+
+Only create an exclusion if you have verified the application's origin and trust its contents.
+
+</details>
+
 ---
 
 ## macOS Setup & Notes
 
 ### 1. Menu Bar Behavior
 
-StayAwake sets `apple.awt.UIElement=true` at startup so it runs as a menu bar utility without cluttering the Dock.
+StayAwake sets `apple.awt.UIElement=true` at startup so it runs cleanly as a menu bar utility without cluttering the Dock.
 
-### 2. Gatekeeper & Quarantine Removal (First Launch)
+### 2. First-Launch Gatekeeper & Quarantine Removal
 
-Prebuilt macOS releases (`StayAwake-<version>.dmg` and `StayAwake-<version>-macos-arm64.zip`) are ad-hoc signed (`codesign --sign -`) rather than notarized with an Apple Developer ID.
+Prebuilt macOS releases (`StayAwake-<version>.dmg` and `StayAwake-<version>-macos-arm64.zip`) are ad-hoc signed (`codesign --sign -`) rather than notarized with a paid Apple Developer ID.
 
 When downloaded from a browser, macOS Gatekeeper may warn that the app cannot be opened or block `JNativeHook` from loading its native `.dylib`.
 
@@ -236,7 +290,7 @@ Alternatively, right-click `StayAwake.app` in Finder and choose **Open**, or go 
 **For the Standalone Fat JAR:**
 
 ```bash
-xattr -d com.apple.quarantine StayAwake-<version>-all.jar
+xattr -d com.apple.quarantine StayAwake-1.0.0-all.jar
 ```
 
 ### 3. Required Permissions for Global Hotkeys (Mandatory)
@@ -275,12 +329,12 @@ Confirm active assertions appear for:
 
 | Feature | X11 | Wayland |
 | :--- | :---: | :---: |
-| Sleep Prevention (`systemd-inhibit`) | Supported | Supported |
-| System Tray Icon | Supported | Extension required (GNOME) |
-| Global Hotkeys (`JNativeHook`) | Supported | **Not Supported** |
-| AWT Robot Fallback | Supported | **Not Supported** |
+| Sleep Prevention (`systemd-inhibit`) | ✅ Supported | ✅ Supported |
+| System Tray Icon | ✅ Supported | ⚠️ Extension required (GNOME) |
+| Global Hotkeys (`JNativeHook`) | ✅ Supported | ❌ Not Supported |
+| AWT `Robot` Fallback | ✅ Supported | ❌ Not Supported |
 
-**Wayland Users:** Sleep prevention and tray menu controls work normally, but global hotkeys are unavailable because Wayland restricts global keyboard capture.
+**Wayland Users:** Sleep prevention via `systemd-inhibit` and tray menu controls work normally, but global hotkeys and the `java.awt.Robot` micro-movement fallback (used only when a native power API call fails) are unavailable because Wayland restricts synthetic input and global keyboard capture.
 
 If global hotkeys are required, select an **X11 (Xorg)** session at your display manager login screen.
 
@@ -296,10 +350,10 @@ echo $XDG_SESSION_TYPE
 
 ```bash
 # Debian / Ubuntu
-sudo apt install ./stayawake_<version>-1_amd64.deb
+sudo apt install ./stayawake_1.0.0-1_amd64.deb
 
 # Fedora / RHEL
-sudo dnf install ./stayawake-<version>-1.x86_64.rpm
+sudo dnf install ./stayawake-1.0.0-1.x86_64.rpm
 ```
 
 *(If running the standalone Fat JAR instead, install `openjdk-21-jre` on Debian/Ubuntu or `java-21-openjdk` on Fedora.)*
