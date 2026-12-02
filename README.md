@@ -165,8 +165,8 @@ winget install bowhero22.StayAwake
 **2. Scoop:**
 
 ```powershell
-scoop bucket add bowhero22 https://github.com/bowhero22/scoop-bucket
-scoop install stayawake
+scoop bucket add bowhero22 [https://github.com/bowhero22/scoop-bucket](https://github.com/bowhero22/scoop-bucket)
+scoop install bowhero22/stayawake
 ```
 
 **3. MSI Installer or Portable ZIP:**
@@ -186,7 +186,7 @@ scoop install stayawake
 brew install --cask bowhero22/tap/stayawake
 ```
 
-> **Tip:** Add `--no-quarantine` (`brew install --cask --no-quarantine bowhero22/tap/stayawake`) to skip macOS Gatekeeper quarantine prompts on first launch.
+> **First-launch note:** Because releases are ad-hoc signed, run `xattr -cr /Applications/StayAwake.app` after installation if macOS Gatekeeper blocks the app from opening.
 
 **2. DMG Disk Image or Portable ZIP:**
 
@@ -255,21 +255,21 @@ java -version
 
 #### 2. Launching the JAR
 
-*(Replace `1.0.0` in the examples below with your downloaded version.)*
+*(Replace `<version>` with your downloaded version.)*
 
 **Standard launch (macOS / Linux / Windows):**
 
 ```bash
-java -jar StayAwake-1.0.0-all.jar
+java -jar StayAwake-<version>-all.jar
 ```
 
 **Windows background launch (without keeping a terminal window open):**
 
 ```powershell
-javaw -jar StayAwake-1.0.0-all.jar
+javaw -jar StayAwake-<version>-all.jar
 ```
 
-Double-clicking `StayAwake-1.0.0-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
+Double-clicking `StayAwake-<version>-all.jar` in Windows File Explorer also uses `javaw.exe` if `.jar` files are associated with Java.
 
 ---
 
@@ -359,15 +359,9 @@ Prebuilt macOS releases (`StayAwake-<version>.dmg`, `StayAwake-<version>-macos-a
 
 When downloaded from a browser or Homebrew, macOS Gatekeeper may warn that the app cannot be opened or block `JNativeHook` from loading its native `.dylib`.
 
-**When installing via Homebrew:**
-
-```bash
-brew install --cask --no-quarantine bowhero22/tap/stayawake
-```
-
 **For the Native App (`StayAwake.app`):**
 
-Clear the quarantine attribute after moving `StayAwake.app` to `/Applications` (or after installing via Homebrew without `--no-quarantine`):
+Clear the quarantine attribute after installing via Homebrew or moving `StayAwake.app` to `/Applications`:
 
 ```bash
 xattr -cr /Applications/StayAwake.app
@@ -378,7 +372,7 @@ Alternatively, right-click `StayAwake.app` in Finder and choose **Open**, or go 
 **For the Standalone Fat JAR:**
 
 ```bash
-xattr -d com.apple.quarantine StayAwake-1.0.0-all.jar
+xattr -d com.apple.quarantine StayAwake-<version>-all.jar
 ```
 
 ### 3. Required Permissions for Global Hotkeys (Mandatory)
@@ -493,7 +487,7 @@ If you move or rename the application directory or JAR file later (or switch bet
 | Symptom | Resolution |
 | :--- | :--- |
 | App exits immediately on launch without opening a tray icon | Another instance may already be running (`~/.stayawake/app.lock`), or—if running the Fat JAR—your JRE may be a headless build without GUI support. Check `~/.stayawake/logs/stayawake.log`. |
-| macOS blocks opening `StayAwake.app` | Install with `brew install --cask --no-quarantine bowhero22/tap/stayawake`, run `xattr -cr /Applications/StayAwake.app` in Terminal, or right-click the app and select **Open**. |
+| macOS blocks opening `StayAwake.app` | Run `xattr -cr /Applications/StayAwake.app` in Terminal, or right-click the app in Finder and select **Open**. |
 | Global hotkeys do not trigger | **Windows:** Check antivirus exclusions. **macOS:** Enable both Accessibility and Input Monitoring for `StayAwake.app` (or Terminal / Java binary) and re-toggle permissions after updates, then restart. **Linux:** Verify that your session uses X11. |
 | System tray icon is invisible | **Windows:** Unhide `StayAwake.exe` (or `javaw.exe` for Fat JAR) in Taskbar system tray settings. **Linux (GNOME):** Install and enable `gnome-shell-extension-appindicator`, then log in again. |
 | Auto-Start fails to register or fails on reboot | Ensure the native app or `.jar` path has not changed since enabling Auto-Start, and toggle Auto-Start off and back on to refresh the path. |
