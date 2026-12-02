@@ -26,14 +26,14 @@ Existing sleep-prevention utilities tend to force a trade-off between platform a
 | Feature | StayAwake | PowerToys Awake | Caffeine | Amphetamine |
 | :--- | :---: | :---: | :---: | :---: |
 | **Supported Platforms** | **Windows, macOS, Linux** | Windows only | macOS *(separate 3rd-party ports on Win/Linux)* | macOS only |
-| **Display & System Sleep Prevention** | **Yes** | Yes | Yes | Yes |
-| **Timed / Countdown Mode** | **Yes** | Yes | Yes | Yes |
-| **Process Exit Monitoring** | **Yes** | No | No | Yes *(via Triggers)* |
-| **Battery Threshold Safeguard** | **Yes** *(with override prompt)* | No | No | Yes |
-| **Global Hotkeys** | **Yes** *(Win, macOS, Linux X11)* | No | No | Yes |
-| **Launch at Login (Auto-Start)** | **Yes** | Yes | Yes | Yes |
-| **Portable / No-Install Option** | **Yes** *(Portable archives & Fat JAR)* | No | Varies by port | No *(App Store only)* |
-| **Open Source** | **Yes** *(The Unlicense)* | Yes *(MIT)* | No *(Proprietary)* | No *(Proprietary)* |
+| **Display & System Sleep Prevention** | ✅ | ✅ | ✅ | ✅ |
+| **Timed / Countdown Mode** | ✅ | ✅ | ✅ | ✅ |
+| **Process Exit Monitoring** | ✅ | ❌ | ❌ | ✅ *(via Triggers)* |
+| **Battery Threshold Safeguard** | ✅ *(with override prompt)* | ❌ | ❌ | ✅ |
+| **Global Hotkeys** | ✅ *(Win, macOS, Linux X11)* | ❌ | ❌ | ✅ |
+| **Launch at Login (Auto-Start)** | ✅ | ✅ | ✅ | ✅ |
+| **Portable / No-Install Option** | ✅ *(Portable archives & Fat JAR)* | ❌ | Varies by port | ❌ *(App Store only)* |
+| **Open Source** | ✅ *(The Unlicense)* | ✅ *(MIT)* | ❌ *(Proprietary)* | ❌ *(Proprietary)* |
 
 ---
 
