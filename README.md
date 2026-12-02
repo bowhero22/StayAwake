@@ -11,7 +11,7 @@
 
 Whether you are running a long build, downloading large files, rendering media, or giving a presentation, StayAwake gives you flexible, low-overhead control over your computer's power state directly from the system tray.
 
-👉 **[Download the Latest Release](../../releases/latest)** *(Native installers & portable binaries include a bundled Java runtime—no separate Java installation required.)*
+👉 **[Download the Latest Release](../../releases/latest)** *(Package managers, native installers, and portable binaries include a bundled Java runtime—no separate Java installation required.)*
 
 <p align="center">
   <img src=".github/assets/timermode.png" alt="StayAwake System Tray Menu & Timer Mode" width="420" />
@@ -29,8 +29,9 @@ Whether you are running a long build, downloading large files, rendering media, 
   - [Key Highlights](#key-highlights)
 - [Screenshots](#screenshots)
 - [Download & Installation](#download--installation)
-  - [Option 1: Native Installers & Portable Binaries](#option-1-native-installers--portable-binaries-recommended--no-java-required)
-  - [Option 2: Standalone Fat JAR](#option-2-standalone-fat-jar-cross-platform--intel-mac--other-architectures)
+  - [Option 1: Package Managers](#option-1-package-managers-recommended--no-java-required)
+  - [Option 2: Native Installers & Portable Binaries](#option-2-native-installers--portable-binaries-no-java-required)
+  - [Option 3: Standalone Fat JAR](#option-3-standalone-fat-jar-cross-platform--intel-mac--other-architectures)
   - [Building from Source](#building-from-source-optional)
   - [Data, Logs & Single-Instance Lock](#data-logs--single-instance-lock)
 - [Windows Setup & Notes](#windows-setup--notes)
@@ -139,11 +140,44 @@ StayAwake provides three ways to control your computer's sleep behavior:
 
 ## Download & Installation
 
-Download the latest release assets from the [GitHub Releases](../../releases/latest) page.
+### Option 1: Package Managers (Recommended — No Java Required)
 
-### Option 1: Native Installers & Portable Binaries (Recommended — No Java Required)
+All package manager distributions install the native build with an embedded Java runtime.
 
-Native packages include an embedded Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
+**Windows (Winget):**
+
+```powershell
+winget install bowhero22.StayAwake
+```
+
+**Windows (Scoop):**
+
+```powershell
+scoop bucket add bowhero22 [https://github.com/bowhero22/scoop-bucket](https://github.com/bowhero22/scoop-bucket)
+scoop install stayawake
+```
+
+**macOS (Homebrew — Apple Silicon `arm64`):**
+
+```bash
+brew install --cask bowhero22/tap/stayawake
+```
+
+*(Tip: Add `--no-quarantine` to skip macOS Gatekeeper quarantine prompts on first launch. See [macOS Setup & Notes](#macos-setup--notes) for details.)*
+
+**Arch Linux (AUR — `x86_64`):**
+
+```bash
+yay -S stayawake-bin
+# or
+paru -S stayawake-bin
+```
+
+---
+
+### Option 2: Native Installers & Portable Binaries (No Java Required)
+
+Download the latest release assets directly from the [GitHub Releases](../../releases/latest) page. Native packages include an embedded Java runtime built with `jpackage`, so you do **not** need Java installed on your system.
 
 | Platform | Architecture | Installer / Package | Portable Archive |
 | :--- | :--- | :--- | :--- |
@@ -157,7 +191,7 @@ Native packages include an embedded Java runtime built with `jpackage`, so you d
 
 ---
 
-### Option 2: Standalone Fat JAR (Cross-Platform / Intel Mac / Other Architectures)
+### Option 3: Standalone Fat JAR (Cross-Platform / Intel Mac / Other Architectures)
 
 If you use an Intel Mac (`x86_64`), Linux `arm64`, or prefer running StayAwake on an existing JDK, use the standalone `StayAwake-<version>-all.jar`.
 
@@ -232,7 +266,7 @@ If the tray icon is hidden in the taskbar overflow menu (`^`), drag it directly 
 
 **Settings → Personalization → Taskbar → Other system tray icons**
 
-- **Native App (`.msi` / `.zip`):** Switch **StayAwake** (`StayAwake.exe`) to **On**.
+- **Native App (Winget / Scoop / `.msi` / `.zip`):** Switch **StayAwake** (`StayAwake.exe`) to **On**.
 - **Fat JAR:** Windows groups the tray icon under the Java executable—switch **Java(TM) Platform SE binary** (`javaw.exe`) to **On**.
 
 ### 2. Verifying Sleep Prevention
@@ -251,14 +285,14 @@ powercfg /requests
 
 <br>
 
-- **SmartScreen:** Because the `.msi` installer and `StayAwake.exe` are open-source community builds not signed with a commercial Authenticode certificate, Windows SmartScreen may display a *"Windows protected your PC"* prompt on first launch. Click **More info** → **Run anyway** if you downloaded the release from the official repository.
+- **SmartScreen:** Because the `.msi` installer (published by `bowhero22`) and `StayAwake.exe` are open-source community builds not signed with a commercial Authenticode certificate, Windows SmartScreen may display a *"Windows protected your PC"* prompt on first launch. Click **More info** → **Run anyway** if you downloaded the release from the official repository or Winget/Scoop.
 - **Antivirus False Positives (`JNativeHook`):** StayAwake is 100% open source and bundles `JNativeHook` solely to listen for your configured global hotkeys. Because `JNativeHook` loads a native DLL to capture global keystrokes, Windows Defender or third-party antivirus software may occasionally flag it as a keylogger and block the hotkey listener.
 
 If global hotkeys are blocked by your antivirus:
 
 1. Open **Windows Security** → **Virus & threat protection** → **Manage settings**.
 2. Under **Exclusions**, click **Add or remove exclusions**.
-3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`) or the folder containing `StayAwake-<version>-all.jar`.
+3. Add the StayAwake installation directory (e.g., `C:\Program Files\StayAwake`, `%USERPROFILE%\scoop\apps\stayawake\current`, or the folder containing `StayAwake-<version>-all.jar`).
 
 Only create an exclusion if you have verified the application's origin and trust its contents.
 
@@ -274,13 +308,19 @@ StayAwake sets `apple.awt.UIElement=true` at startup so it runs cleanly as a men
 
 ### 2. First-Launch Gatekeeper & Quarantine Removal
 
-Prebuilt macOS releases (`StayAwake-<version>.dmg` and `StayAwake-<version>-macos-arm64.zip`) are ad-hoc signed (`codesign --sign -`) rather than notarized with a paid Apple Developer ID.
+Prebuilt macOS releases (`StayAwake-<version>.dmg`, `StayAwake-<version>-macos-arm64.zip`, and the Homebrew Cask) are ad-hoc signed (`codesign --sign -`) rather than notarized with a paid Apple Developer ID.
 
-When downloaded from a browser, macOS Gatekeeper may warn that the app cannot be opened or block `JNativeHook` from loading its native `.dylib`.
+When downloaded from a browser or Homebrew, macOS Gatekeeper may warn that the app cannot be opened or block `JNativeHook` from loading its native `.dylib`.
+
+**When installing via Homebrew:**
+
+```bash
+brew install --cask --no-quarantine bowhero22/tap/stayawake
+```
 
 **For the Native App (`StayAwake.app`):**
 
-Clear the quarantine attribute after moving `StayAwake.app` to `/Applications`:
+Clear the quarantine attribute after moving `StayAwake.app` to `/Applications` (or after installing via Homebrew without `--no-quarantine`):
 
 ```bash
 xattr -cr /Applications/StayAwake.app
@@ -304,7 +344,7 @@ macOS blocks global keyboard listeners unless explicit privacy permissions are g
    - **Input Monitoring**
 3. Authorize the appropriate executable:
    - **When using the Native App (`StayAwake.app`):** Add **StayAwake** (`/Applications/StayAwake.app`) to both **Accessibility** and **Input Monitoring**.
-     > **Note on App Updates:** Because releases are ad-hoc signed, updating `StayAwake.app` to a new version changes its code signature hash. If global hotkeys stop working after an update, remove `StayAwake` (using the `-` button) or toggle it off and back on in both **Accessibility** and **Input Monitoring**, then restart the app.
+     > **Note on App Updates:** Because releases are ad-hoc signed, updating `StayAwake.app` to a new version (including via `brew upgrade`) changes its code signature hash. If global hotkeys stop working after an update, remove `StayAwake` (using the `-` button) or toggle it off and back on in both **Accessibility** and **Input Monitoring**, then restart the app.
    - **When running the Fat JAR via Terminal:** Authorize your terminal application (`Terminal.app`, `iTerm.app`, etc.).
    - **When running the Fat JAR with Auto-Start (`LaunchAgents`):** macOS `launchd` invokes the `java` binary directly (`$JAVA_HOME/bin/java`). Add that `java` binary to both **Accessibility** and **Input Monitoring**.
 4. Completely restart StayAwake after changing permissions.
@@ -350,6 +390,9 @@ echo $XDG_SESSION_TYPE
 **Installing Native Packages (includes bundled Java runtime):**
 
 ```bash
+# Arch Linux (AUR)
+yay -S stayawake-bin
+
 # Debian / Ubuntu
 sudo apt install ./stayawake_1.0.0-1_amd64.deb
 
@@ -357,7 +400,7 @@ sudo apt install ./stayawake_1.0.0-1_amd64.deb
 sudo dnf install ./stayawake-1.0.0-1.x86_64.rpm
 ```
 
-*(If running the standalone Fat JAR instead, install `openjdk-21-jre` on Debian/Ubuntu or `java-21-openjdk` on Fedora.)*
+*(If running the standalone Fat JAR instead, install `openjdk-21-jre` on Debian/Ubuntu, `java-21-openjdk` on Fedora, or `jre21-openjdk` on Arch Linux.)*
 
 **Enabling Tray Icons on GNOME:**
 
@@ -369,6 +412,9 @@ sudo apt update && sudo apt install gnome-shell-extension-appindicator
 
 # Fedora
 sudo dnf install gnome-shell-extension-appindicator
+
+# Arch Linux
+sudo pacman -S gnome-shell-extension-appindicator
 ```
 
 After installing the extension:
@@ -408,14 +454,14 @@ Enabling **Launch automatically at system startup** in Settings registers the cu
 
 **Important:** Place portable binaries or `StayAwake-<version>-all.jar` in a permanent directory before enabling Auto-Start.
 
-If you move or rename the application directory or JAR file later, toggle Auto-Start **off** and back **on** in Settings to update the startup entry.
+If you move or rename the application directory or JAR file later (or switch between installation methods), toggle Auto-Start **off** and back **on** in Settings to update the startup entry.
 
 ### Quick Troubleshooting Checklist
 
 | Symptom | Resolution |
 | :--- | :--- |
 | App exits immediately on launch without opening a tray icon | Another instance may already be running (`~/.stayawake/app.lock`), or—if running the Fat JAR—your JRE may be a headless build without GUI support. Check `~/.stayawake/logs/stayawake.log`. |
-| macOS blocks opening `StayAwake.app` | Run `xattr -cr /Applications/StayAwake.app` in Terminal or right-click the app and select **Open**. |
+| macOS blocks opening `StayAwake.app` | Install with `brew install --cask --no-quarantine bowhero22/tap/stayawake`, run `xattr -cr /Applications/StayAwake.app` in Terminal, or right-click the app and select **Open**. |
 | Global hotkeys do not trigger | **Windows:** Check antivirus exclusions. **macOS:** Enable both Accessibility and Input Monitoring for `StayAwake.app` (or Terminal / Java binary) and re-toggle permissions after updates, then restart. **Linux:** Verify that your session uses X11. |
 | System tray icon is invisible | **Windows:** Unhide `StayAwake.exe` (or `javaw.exe` for Fat JAR) in Taskbar system tray settings. **Linux (GNOME):** Install and enable `gnome-shell-extension-appindicator`, then log in again. |
 | Auto-Start fails to register or fails on reboot | Ensure the native app or `.jar` path has not changed since enabling Auto-Start, and toggle Auto-Start off and back on to refresh the path. |
