@@ -163,9 +163,9 @@ jobs:
           name: fat-jar
           path: jpackage-input
 
-      - name: Install Linux Packaging Tools (.deb, .rpm & xvfb)
+      - name: Install Linux Packaging Tools (.deb & .rpm)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm xvfb
+        run: sudo apt-get update && sudo apt-get install -y binutils fakeroot rpm
 
       - name: Ensure WiX Toolset v3 on PATH (Windows .msi)
         if: runner.os == 'Windows'
@@ -187,7 +187,7 @@ jobs:
           }
           $wixBin.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Run JAR Once to Self-Extract JNativeHook (with Manual Fallback)
+      - name: Extract JNativeHook Directly from JAR
         run: |
           set -euo pipefail
           EXTRACT_TMP="$(pwd)/.jnh-extract"
@@ -195,112 +195,52 @@ jobs:
           mkdir -p "$EXTRACT_TMP"
           trap 'rm -rf "$EXTRACT_TMP"' EXIT
 
-          if [ "$RUNNER_OS" == "Windows" ]; then
-            JAVA_TMP_DIR="$(cygpath -w "$EXTRACT_TMP")"
-          else
-            JAVA_TMP_DIR="$EXTRACT_TMP"
-          fi
-
           cd jpackage-input
 
-          # 1) 현재 OS에서 빌드된 JAR를 1회 실행하여 JNativeHook 자가 추출 유도
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            xvfb-run -a java -Djava.io.tmpdir="$JAVA_TMP_DIR" -jar "$JAR_NAME" > "$EXTRACT_TMP/jar.log" 2>&1 &
-          else
-            java -Djava.io.tmpdir="$JAVA_TMP_DIR" -jar "$JAR_NAME" > "$EXTRACT_TMP/jar.log" 2>&1 &
-          fi
-          APP_PID=$!
+          ENTRIES=$(jar tf "$JAR_NAME" | tr -d '\r')
+          JAR_ENTRY=""
 
-          FOUND=""
-          for _ in $(seq 1 15); do
-            FOUND=$(find "$EXTRACT_TMP" . -maxdepth 3 -type f \( -name "*JNativeHook*.dll" -o -name "*JNativeHook*.dylib" -o -name "*JNativeHook*.so" -o -name "*JNativeHook*.jnilib" \) 2>/dev/null | head -n 1 || true)
-            if [ -n "$FOUND" ] && [ -s "$FOUND" ]; then
-              sleep 1
-              if [ ! "$FOUND" -ef "./${LIB_NAME}" ]; then
-                cp -f "$FOUND" "./${LIB_NAME}" 2>/dev/null || true
-              fi
-              break
-            fi
-            if ! kill -0 "$APP_PID" 2>/dev/null; then
-              break
-            fi
-            sleep 1
-          done
+          case "$TARGET" in
+            windows-x64)
+              JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(windows|win).*(x86_64|amd64|x64).*JNativeHook\.dll$' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | grep -ivE '/(x86|i386|arm)' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | head -n 1 || true)
+              ;;
+            macos-arm64)
+              JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*(arm64|aarch64).*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*universal.*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx)/[^/]*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
+              ;;
+            linux-x64)
+              JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*(x86_64|amd64|x64).*JNativeHook\.so$' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*JNativeHook\.so$' | grep -ivE '/(x86|i386|arm|aarch64)' | head -n 1 || true)
+              [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.so$' | head -n 1 || true)
+              ;;
+          esac
 
-          # 2) 실행한 앱 프로세스 종료 및 파일 잠금 해제
-          if [ "$RUNNER_OS" == "Windows" ]; then
-            taskkill //F //T //PID "$APP_PID" 2>/dev/null || true
-            pwsh -Command "
-              Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" |
-                Where-Object { \$_.CommandLine -like '*${JAR_NAME}*' } |
-                ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
-            " 2>/dev/null || true
-            sleep 2
-          else
-            kill -9 "$APP_PID" 2>/dev/null || true
-          fi
-          wait "$APP_PID" 2>/dev/null || true
-
-          echo "--- JAR execution log ---"
-          cat "$EXTRACT_TMP/jar.log" || true
-          echo "-------------------------"
-
-          if [ ! -s "./${LIB_NAME}" ] && [ -n "$FOUND" ] && [ -s "$FOUND" ] && [ ! "$FOUND" -ef "./${LIB_NAME}" ]; then
-            cp -f "$FOUND" "./${LIB_NAME}"
-          fi
-
-          if [ -s "./${LIB_NAME}" ]; then
-            echo "JNativeHook self-extracted successfully via JAR run: ${LIB_NAME}"
-          else
-            # 3) 자가 추출 미수행 시 JAR 내부에서 OS/아키텍처에 맞는 바이너리 직접 추출(manual fallback)
-            echo "::warning::Self-extraction did not produce ${LIB_NAME}. Falling back to manual extraction from ${JAR_NAME}..."
-            ENTRIES=$(jar tf "$JAR_NAME" | tr -d '\r')
-            JAR_ENTRY=""
-
-            case "$TARGET" in
-              windows-x64)
-                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(windows|win).*(x86_64|amd64|x64).*JNativeHook\.dll$' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | grep -ivE '/(x86|i386|arm)' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.dll$' | head -n 1 || true)
-                ;;
-              macos-arm64)
-                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*(arm64|aarch64).*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx).*universal.*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE '(darwin|mac|osx)/[^/]*JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.(dylib|jnilib)$' | head -n 1 || true)
-                ;;
-              linux-x64)
-                JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*(x86_64|amd64|x64).*JNativeHook\.so$' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'linux.*JNativeHook\.so$' | grep -ivE '/(x86|i386|arm|aarch64)' | head -n 1 || true)
-                [ -z "$JAR_ENTRY" ] && JAR_ENTRY=$(printf '%s\n' "$ENTRIES" | grep -iE 'JNativeHook\.so$' | head -n 1 || true)
-                ;;
-            esac
-
-            if [ -z "$JAR_ENTRY" ]; then
-              echo "Error: Matching JNativeHook binary for ${TARGET} not found inside ${JAR_NAME}!"
-              echo "Available JNativeHook entries in JAR:"
-              printf '%s\n' "$ENTRIES" | grep -i "JNativeHook" || true
-              exit 1
-            fi
-
-            echo "Manually extracting entry: ${JAR_ENTRY}"
-            JAR_ABS="$(pwd)/${JAR_NAME}"
-            if [ "$RUNNER_OS" == "Windows" ]; then
-              JAR_ABS="$(cygpath -w "$JAR_ABS")"
-            fi
-
-            mkdir -p "$EXTRACT_TMP/manual"
-            (cd "$EXTRACT_TMP/manual" && jar xf "$JAR_ABS" "$JAR_ENTRY")
-            cp -f "$EXTRACT_TMP/manual/${JAR_ENTRY}" "./${LIB_NAME}"
-          fi
-
-          if [ ! -s "./${LIB_NAME}" ]; then
-            echo "Error: Failed to prepare JNativeHook native library (${LIB_NAME})!"
+          if [ -z "$JAR_ENTRY" ]; then
+            echo "Error: Matching JNativeHook binary for ${TARGET} not found inside ${JAR_NAME}!"
+            echo "Available JNativeHook entries in JAR:"
+            printf '%s\n' "$ENTRIES" | grep -i "JNativeHook" || true
             exit 1
           fi
 
-          # 4) jpackage-input 내 중복 추출 파일 및 불필요한 로그 정리
-          find . -maxdepth 1 -type f \( -name "*JNativeHook*" -o -name "*.log" \) ! -name "$LIB_NAME" -delete 2>/dev/null || true
+          echo "Directly extracting entry: ${JAR_ENTRY}"
+          JAR_ABS="$(pwd)/${JAR_NAME}"
+          if [ "$RUNNER_OS" == "Windows" ]; then
+            JAR_ABS="$(cygpath -w "$JAR_ABS")"
+          fi
+
+          (cd "$EXTRACT_TMP" && jar xf "$JAR_ABS" "$JAR_ENTRY")
+          cp -f "${EXTRACT_TMP}/${JAR_ENTRY}" "./${LIB_NAME}"
+
+          if [ ! -s "./${LIB_NAME}" ]; then
+            echo "Error: Failed to extract JNativeHook native library (${LIB_NAME})!"
+            exit 1
+          fi
+
+          find . -maxdepth 1 -type f -name "*JNativeHook*" ! -name "$LIB_NAME" -delete 2>/dev/null || true
 
           if [ "$RUNNER_OS" != "Windows" ]; then
             chmod 755 "./${LIB_NAME}"
@@ -336,12 +276,12 @@ jobs:
             EXTRA_OPTS+=(--java-options "-Dapple.awt.UIElement=true" --mac-package-identifier "com.stayawake.app")
           fi
 
-          # '$APPDIR'는 jpackage 런처가 런타임에 해석하므로 작은따옴표 유지 필수
           jpackage \
             --type app-image \
             --input jpackage-input \
             --dest dist \
             --name StayAwake \
+            --vendor "bowhero22" \
             --app-version "$JPACKAGE_VER" \
             --main-jar "$JAR_NAME" \
             --main-class com.stayawake.Main \
@@ -378,17 +318,41 @@ jobs:
             exit 1
           }
 
-          # --win-upgrade-uuid는 덮어쓰기 업그레이드를 위해 프로젝트 고정값 유지
           jpackage `
             --type msi `
             --app-image dist/StayAwake `
             --dest out `
             --name StayAwake `
+            --vendor "bowhero22" `
             --app-version $env:JPACKAGE_VER `
             --win-upgrade-uuid "8f3c2e10-9b4a-4d7e-8c1f-2a5b6d9e0f31" `
             --win-dir-chooser `
             --win-menu
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $msiFile = Get-Item "out\StayAwake-*.msi" | Select-Object -First 1
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($msiFile.FullName, 0))
+          $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT Value FROM Property WHERE Property = 'ProductCode'"))
+          $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
+          $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+          $productCode = $record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, 1)
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($record) | Out-Null
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($view) | Out-Null
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null
+          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
+
+          New-Item -ItemType Directory -Force -Path "msi-meta" | Out-Null
+          Set-Content -Path "msi-meta\product-code.txt" -Value $productCode -NoNewline
+          Write-Host "Extracted MSI ProductCode: $productCode"
+
+      - name: Upload Windows MSI Metadata
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-msi-meta
+          path: msi-meta/product-code.txt
+          if-no-files-found: error
 
       - name: Package macOS (.zip & .dmg)
         if: runner.os == 'macOS'
@@ -406,6 +370,7 @@ jobs:
             --app-image dist/StayAwake.app \
             --dest out \
             --name StayAwake \
+            --vendor "bowhero22" \
             --app-version "$JPACKAGE_VER" \
             --mac-package-name StayAwake \
             --mac-package-identifier com.stayawake.app
@@ -424,6 +389,7 @@ jobs:
               --app-image dist/StayAwake \
               --dest out \
               --name StayAwake \
+              --vendor "bowhero22" \
               --app-version "$JPACKAGE_VER" \
               --linux-package-name stayawake \
               --linux-menu-group Utility \
@@ -460,3 +426,343 @@ jobs:
           files: |
             release-assets/fat-jar/*
             release-assets/dist-*/*
+
+  publish-winget:
+    needs: [build-jar, release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      VERSION: ${{ needs.build-jar.outputs.version }}
+      JPACKAGE_VER: ${{ needs.build-jar.outputs.jpackage_version }}
+    steps:
+      - name: Download Windows Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-windows-x64
+          path: assets/dist-windows-x64
+
+      - name: Download Windows MSI Metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-msi-meta
+          path: assets/windows-msi-meta
+
+      - name: Auto-Fork winget-pkgs & Submit PR
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::GH_PAT secret is not set. Skipping Winget publication."
+            exit 0
+          fi
+
+          MSI_PATH=$(find assets/dist-windows-x64 -maxdepth 1 -name 'StayAwake-*.msi' | head -n 1)
+          MSI_NAME=$(basename "$MSI_PATH")
+          MSI_SHA256=$(sha256sum "$MSI_PATH" | awk '{print toupper($1)}')
+          PRODUCT_CODE=$(cat assets/windows-msi-meta/product-code.txt)
+          MSI_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${MSI_NAME}"
+
+          FORK_REPO="${GITHUB_REPOSITORY_OWNER}/winget-pkgs"
+          BRANCH="bowhero22.StayAwake-${JPACKAGE_VER}"
+          MANIFEST_DIR="manifests/b/bowhero22/StayAwake/${JPACKAGE_VER}"
+
+          if ! gh repo view "$FORK_REPO" >/dev/null 2>&1; then
+            gh repo fork microsoft/winget-pkgs --clone=false --default-branch-only
+            sleep 5
+          fi
+          gh repo sync "$FORK_REPO" --branch master || true
+
+          git clone --depth=1 --filter=blob:none --no-checkout \
+            "https://x-access-token:${GH_TOKEN}@github.com/${FORK_REPO}.git" winget-pkgs
+          cd winget-pkgs
+          git sparse-checkout init --cone
+          git checkout master
+          git checkout -B "$BRANCH"
+
+          mkdir -p "$MANIFEST_DIR"
+
+          cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.yaml"
+          PackageIdentifier: bowhero22.StayAwake
+          PackageVersion: ${JPACKAGE_VER}
+          DefaultLocale: en-US
+          ManifestType: version
+          ManifestVersion: 1.6.0
+          EOF
+
+          cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.installer.yaml"
+          PackageIdentifier: bowhero22.StayAwake
+          PackageVersion: ${JPACKAGE_VER}
+          InstallerLocale: en-US
+          InstallerType: msi
+          Scope: machine
+          UpgradeBehavior: install
+          Installers:
+            - Architecture: x64
+              InstallerUrl: ${MSI_URL}
+              InstallerSha256: ${MSI_SHA256}
+              ProductCode: '${PRODUCT_CODE}'
+          ManifestType: installer
+          ManifestVersion: 1.6.0
+          EOF
+
+          cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.locale.en-US.yaml"
+          PackageIdentifier: bowhero22.StayAwake
+          PackageVersion: ${JPACKAGE_VER}
+          PackageLocale: en-US
+          Publisher: bowhero22
+          PublisherUrl: https://github.com/${GITHUB_REPOSITORY_OWNER}
+          PackageName: StayAwake
+          PackageUrl: https://github.com/${GITHUB_REPOSITORY}
+          License: MIT
+          ShortDescription: Keep your computer awake
+          ManifestType: defaultLocale
+          ManifestVersion: 1.6.0
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$MANIFEST_DIR"
+          git commit -m "New version: bowhero22.StayAwake version ${JPACKAGE_VER}"
+          git push -f origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --repo microsoft/winget-pkgs --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --json url --jq '.[0].url' || true)
+          if [ -z "$EXISTING_PR" ]; then
+            gh pr create \
+              --repo microsoft/winget-pkgs \
+              --base master \
+              --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" \
+              --title "New version: bowhero22.StayAwake version ${JPACKAGE_VER}" \
+              --body "Automated submission for StayAwake ${JPACKAGE_VER} (${GITHUB_REF_NAME})."
+          else
+            echo "Winget PR already exists and was updated: ${EXISTING_PR}"
+          fi
+
+  publish-scoop:
+    needs: [build-jar, release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      VERSION: ${{ needs.build-jar.outputs.version }}
+    steps:
+      - name: Download Windows Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-windows-x64
+          path: assets
+
+      - name: Auto-Create Scoop Bucket & Push Manifest
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::GH_PAT secret is not set. Skipping Scoop publication."
+            exit 0
+          fi
+
+          ZIP_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*-windows-x64.zip' | head -n 1)
+          ZIP_NAME=$(basename "$ZIP_PATH")
+          ZIP_SHA256=$(sha256sum "$ZIP_PATH" | awk '{print $1}')
+          ZIP_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP_NAME}"
+          BUCKET_REPO="${GITHUB_REPOSITORY_OWNER}/scoop-bucket"
+
+          if ! gh repo view "$BUCKET_REPO" >/dev/null 2>&1; then
+            gh repo create "$BUCKET_REPO" --public --add-readme --description "Scoop bucket for StayAwake"
+            sleep 3
+          fi
+
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${BUCKET_REPO}.git" scoop-bucket
+          cd scoop-bucket
+          mkdir -p bucket
+
+          jq -n \
+            --arg ver "$VERSION" \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg url "$ZIP_URL" \
+            --arg hash "$ZIP_SHA256" \
+            '{
+              version: $ver,
+              description: "Keep your computer awake",
+              homepage: ("https://github.com/" + $repo),
+              license: "MIT",
+              architecture: {
+                "64bit": {
+                  url: $url,
+                  hash: $hash
+                }
+              },
+              bin: "StayAwake.exe",
+              shortcuts: [["StayAwake.exe", "StayAwake"]],
+              checkver: "github",
+              autoupdate: {
+                architecture: {
+                  "64bit": {
+                    url: ("https://github.com/" + $repo + "/releases/download/v$version/StayAwake-$version-windows-x64.zip")
+                  }
+                }
+              }
+            }' > bucket/stayawake.json
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/stayawake.json
+          if git diff --cached --quiet; then
+            echo "No changes to Scoop manifest."
+          else
+            git commit -m "stayawake: update to ${VERSION}"
+            git push origin HEAD
+          fi
+
+  publish-homebrew:
+    needs: [build-jar, release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      VERSION: ${{ needs.build-jar.outputs.version }}
+    steps:
+      - name: Download macOS Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-macos-arm64
+          path: assets
+
+      - name: Auto-Create Homebrew Tap & Push Cask
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::warning::GH_PAT secret is not set. Skipping Homebrew tap publication."
+            exit 0
+          fi
+
+          DMG_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*.dmg' | head -n 1)
+          DMG_NAME=$(basename "$DMG_PATH")
+          DMG_SHA256=$(sha256sum "$DMG_PATH" | awk '{print $1}')
+          DMG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${DMG_NAME}"
+          TAP_REPO="${GITHUB_REPOSITORY_OWNER}/homebrew-tap"
+
+          if ! gh repo view "$TAP_REPO" >/dev/null 2>&1; then
+            gh repo create "$TAP_REPO" --public --add-readme --description "Homebrew tap for StayAwake"
+            sleep 3
+          fi
+
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TAP_REPO}.git" homebrew-tap
+          cd homebrew-tap
+          mkdir -p Casks
+
+          cat <<EOF > Casks/stayawake.rb
+          cask "stayawake" do
+            version "${VERSION}"
+            sha256 "${DMG_SHA256}"
+
+            url "${DMG_URL}"
+            name "StayAwake"
+            desc "Keep your computer awake"
+            homepage "https://github.com/${GITHUB_REPOSITORY}"
+
+            depends_on arch: :arm64
+
+            app "StayAwake.app"
+          end
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/stayawake.rb
+          if git diff --cached --quiet; then
+            echo "No changes to Homebrew cask."
+          else
+            git commit -m "stayawake: update to ${VERSION}"
+            git push origin HEAD
+          fi
+
+  publish-aur:
+    needs: [build-jar, release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build-jar.outputs.version }}
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
+      AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
+    steps:
+      - name: Download Linux Assets
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-x64
+          path: assets
+
+      - name: Auto-Create/Update AUR Package (stayawake-bin)
+        run: |
+          set -euo pipefail
+          if [ -z "${AUR_SSH_PRIVATE_KEY:-}" ] || [ -z "${AUR_USERNAME:-}" ] || [ -z "${AUR_EMAIL:-}" ]; then
+            echo "::warning::AUR secrets (AUR_SSH_PRIVATE_KEY, AUR_USERNAME, AUR_EMAIL) are not set. Skipping AUR publication."
+            exit 0
+          fi
+
+          TAR_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*-linux-x64.tar.gz' | head -n 1)
+          TAR_NAME=$(basename "$TAR_PATH")
+          TAR_SHA256=$(sha256sum "$TAR_PATH" | awk '{print $1}')
+          TAR_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${TAR_NAME}"
+          AUR_PKGVER="${VERSION//-/_}"
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+
+          git clone ssh://aur@aur.archlinux.org/stayawake-bin.git aur-repo
+          cd aur-repo
+          git checkout -B master
+
+          cat <<EOF > PKGBUILD
+          pkgname=stayawake-bin
+          pkgver=${AUR_PKGVER}
+          pkgrel=1
+          pkgdesc="Keep your computer awake"
+          arch=('x86_64')
+          url="https://github.com/${GITHUB_REPOSITORY}"
+          license=('MIT')
+          depends=('glibc' 'libx11' 'libxtst')
+          provides=('stayawake')
+          conflicts=('stayawake')
+          source=("${TAR_NAME}::${TAR_URL}")
+          sha256sums=('${TAR_SHA256}')
+
+          package() {
+            install -dm755 "\${pkgdir}/opt/stayawake"
+            cp -a "\${srcdir}/StayAwake/." "\${pkgdir}/opt/stayawake/"
+            install -dm755 "\${pkgdir}/usr/bin"
+            ln -sf "/opt/stayawake/bin/StayAwake" "\${pkgdir}/usr/bin/stayawake"
+          }
+          EOF
+
+          printf '%s\n' \
+            "pkgbase = stayawake-bin" \
+            "	pkgdesc = Keep your computer awake" \
+            "	pkgver = ${AUR_PKGVER}" \
+            "	pkgrel = 1" \
+            "	url = https://github.com/${GITHUB_REPOSITORY}" \
+            "	arch = x86_64" \
+            "	license = MIT" \
+            "	provides = stayawake" \
+            "	conflicts = stayawake" \
+            "	depends = glibc" \
+            "	depends = libx11" \
+            "	depends = libxtst" \
+            "	source = ${TAR_NAME}::${TAR_URL}" \
+            "	sha256sums = ${TAR_SHA256}" \
+            "" \
+            "pkgname = stayawake-bin" > .SRCINFO
+
+          git config user.name "$AUR_USERNAME"
+          git config user.email "$AUR_EMAIL"
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then
+            echo "No changes to AUR package."
+          else
+            git commit -m "Update stayawake-bin to ${AUR_PKGVER}"
+            git push -u origin master
+          fi
