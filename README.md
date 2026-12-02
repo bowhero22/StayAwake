@@ -46,6 +46,22 @@ StayAwake provides three ways to control your computer's sleep behavior.
 
 ---
 
+## Screenshots
+
+| System Tray Icon | Tray Menu & Timer Mode |
+| :---: | :---: |
+| ![System Tray Icon](.github/assets/trayicon.png) | ![Tray Menu & Timer Mode](.github/assets/timermode.png) |
+
+| Process Monitoring | General Settings |
+| :---: | :---: |
+| ![Process Monitoring](.github/assets/watchprocess.png) | ![General Settings](.github/assets/settings_general.png) |
+
+| Battery Safeguard | Live Status |
+| :---: | :---: |
+| ![Battery Safeguard](.github/assets/batterysafeguard.png) | ![Live Status](.github/assets/settings_status.png) |
+
+---
+
 ## Download & Installation
 
 Download the latest release assets from the [GitHub Releases](../../releases) page.
