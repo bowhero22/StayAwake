@@ -15,6 +15,8 @@ Whether you are running a long build, downloading large files, rendering media, 
   <img src=".github/assets/timermode.png" alt="StayAwake System Tray Menu & Timer Mode" width="420" />
 </p>
 
+**Winget PR is currently under review — installation via Winget will be available shortly.**
+
 ---
 
 ## Table of Contents
