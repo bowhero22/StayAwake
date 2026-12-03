@@ -26,6 +26,7 @@ concurrency:
 jobs:
   build-jar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -33,6 +34,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       jpackage_version: ${{ steps.meta.outputs.jpackage_version }}
       jar_name: ${{ steps.meta.outputs.jar_name }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
       matrix: ${{ steps.meta.outputs.matrix }}
     steps:
       - name: Checkout repository
@@ -76,6 +78,11 @@ jobs:
               echo "Error: Git tag version ($TAG_VER) does not match JAR version ($VERSION)!"
               exit 1
             fi
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
           fi
 
           RAW_VER=$(echo "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo "1.0.0")
@@ -124,6 +131,7 @@ jobs:
             echo "jar_name=$JAR_NAME"
             echo "version=$VERSION"
             echo "jpackage_version=${MAJOR}.${MINOR}.${PATCH}"
+            echo "is_prerelease=$IS_PRERELEASE"
             echo "matrix=$MATRIX_JSON"
           } >> "$GITHUB_OUTPUT"
 
@@ -132,10 +140,12 @@ jobs:
         with:
           name: fat-jar
           path: build/libs/StayAwake-*-all.jar
+          retention-days: 7
           if-no-files-found: error
 
   build-native:
     needs: build-jar
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.build-jar.outputs.matrix) }}
@@ -331,16 +341,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $msiFile = Get-Item "out\StayAwake-*.msi" | Select-Object -First 1
-          $installer = New-Object -ComObject WindowsInstaller.Installer
-          $db = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($msiFile.FullName, 0))
-          $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT Value FROM Property WHERE Property = 'ProductCode'"))
-          $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
-          $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
-          $productCode = $record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, 1)
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($record) | Out-Null
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($view) | Out-Null
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db) | Out-Null
-          [System.Runtime.InteropServices.Marshal]::ReleaseComObject($installer) | Out-Null
+          if (-not $msiFile) {
+            Write-Error "MSI installer was not generated."
+            exit 1
+          }
+
+          $installer = $null; $db = $null; $view = $null; $record = $null
+          try {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($msiFile.FullName, 0))
+            $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT Value FROM Property WHERE Property = 'ProductCode'"))
+            $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
+            $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+            $productCode = ($record.GetType().InvokeMember("StringData", "GetProperty", $null, $record, 1)).Trim()
+          } finally {
+            foreach ($comObj in @($record, $view, $db, $installer)) {
+              if ($null -ne $comObj) {
+                [System.Runtime.InteropServices.Marshal]::ReleaseComObject($comObj) | Out-Null
+              }
+            }
+          }
+
+          if ([string]::IsNullOrWhiteSpace($productCode)) {
+            Write-Error "Failed to extract MSI ProductCode."
+            exit 1
+          }
 
           New-Item -ItemType Directory -Force -Path "msi-meta" | Out-Null
           Set-Content -Path "msi-meta\product-code.txt" -Value $productCode -NoNewline
@@ -352,6 +377,7 @@ jobs:
         with:
           name: windows-msi-meta
           path: msi-meta/product-code.txt
+          retention-days: 7
           if-no-files-found: error
 
       - name: Package macOS (.zip & .dmg)
@@ -404,12 +430,14 @@ jobs:
         with:
           name: dist-${{ matrix.target }}
           path: out/*
+          retention-days: 7
           if-no-files-found: error
 
   release:
     needs: [build-jar, build-native]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -418,19 +446,33 @@ jobs:
         with:
           path: release-assets
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets/flat release-assets/checksums
+          cp release-assets/fat-jar/* release-assets/dist-*/* release-assets/flat/
+          (
+            cd release-assets/flat
+            sha256sum * > ../checksums/SHA256SUMS.txt
+          )
+          cat release-assets/checksums/SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: StayAwake ${{ github.ref_name }}
+          prerelease: ${{ needs.build-jar.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
           files: |
             release-assets/fat-jar/*
             release-assets/dist-*/*
+            release-assets/checksums/SHA256SUMS.txt
 
   publish-winget:
     needs: [build-jar, release]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && needs.build-jar.outputs.is_prerelease != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       VERSION: ${{ needs.build-jar.outputs.version }}
@@ -457,31 +499,54 @@ jobs:
           fi
 
           MSI_PATH=$(find assets/dist-windows-x64 -maxdepth 1 -name 'StayAwake-*.msi' | head -n 1)
+          if [ -z "$MSI_PATH" ]; then
+            echo "Error: Windows MSI artifact not found."
+            exit 1
+          fi
+
           MSI_NAME=$(basename "$MSI_PATH")
           MSI_SHA256=$(sha256sum "$MSI_PATH" | awk '{print toupper($1)}')
-          PRODUCT_CODE=$(cat assets/windows-msi-meta/product-code.txt)
+          PRODUCT_CODE=$(tr -d '\r\n' < assets/windows-msi-meta/product-code.txt)
           MSI_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${MSI_NAME}"
+          RELEASE_DATE=$(date -u +%Y-%m-%d)
 
           FORK_REPO="${GITHUB_REPOSITORY_OWNER}/winget-pkgs"
           BRANCH="bowhero22.StayAwake-${JPACKAGE_VER}"
-          MANIFEST_DIR="manifests/b/bowhero22/StayAwake/${JPACKAGE_VER}"
+          MANIFEST_ROOT="manifests/b/bowhero22/StayAwake"
+          MANIFEST_DIR="${MANIFEST_ROOT}/${JPACKAGE_VER}"
+
+          gh auth setup-git
 
           if ! gh repo view "$FORK_REPO" >/dev/null 2>&1; then
             gh repo fork microsoft/winget-pkgs --clone=false --default-branch-only
-            sleep 5
+            for i in $(seq 1 15); do
+              if gh repo view "$FORK_REPO" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 3
+            done
           fi
-          gh repo sync "$FORK_REPO" --branch master || true
+          gh repo sync "$FORK_REPO" --branch master --force
 
           git clone --depth=1 --filter=blob:none --no-checkout \
-            "https://x-access-token:${GH_TOKEN}@github.com/${FORK_REPO}.git" winget-pkgs
+            "https://github.com/${FORK_REPO}.git" winget-pkgs
           cd winget-pkgs
           git sparse-checkout init --cone
+          git sparse-checkout set "$MANIFEST_ROOT"
           git checkout master
           git checkout -B "$BRANCH"
+
+          if git ls-tree -d HEAD "$MANIFEST_ROOT" | grep -q .; then
+            PR_TITLE="New version: bowhero22.StayAwake version ${JPACKAGE_VER}"
+          else
+            PR_TITLE="New package: bowhero22.StayAwake version ${JPACKAGE_VER}"
+          fi
 
           mkdir -p "$MANIFEST_DIR"
 
           cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.yaml"
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+
           PackageIdentifier: bowhero22.StayAwake
           PackageVersion: ${JPACKAGE_VER}
           DefaultLocale: en-US
@@ -490,12 +555,15 @@ jobs:
           EOF
 
           cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.installer.yaml"
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
           PackageIdentifier: bowhero22.StayAwake
           PackageVersion: ${JPACKAGE_VER}
           InstallerLocale: en-US
           InstallerType: msi
           Scope: machine
           UpgradeBehavior: install
+          ReleaseDate: ${RELEASE_DATE}
           Installers:
             - Architecture: x64
               InstallerUrl: ${MSI_URL}
@@ -506,6 +574,8 @@ jobs:
           EOF
 
           cat <<EOF > "${MANIFEST_DIR}/bowhero22.StayAwake.locale.en-US.yaml"
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
           PackageIdentifier: bowhero22.StayAwake
           PackageVersion: ${JPACKAGE_VER}
           PackageLocale: en-US
@@ -515,23 +585,30 @@ jobs:
           PackageUrl: https://github.com/${GITHUB_REPOSITORY}
           License: MIT
           ShortDescription: Keep your computer awake
+          ReleaseNotesUrl: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}
           ManifestType: defaultLocale
           ManifestVersion: 1.6.0
           EOF
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$MANIFEST_DIR"
-          git commit -m "New version: bowhero22.StayAwake version ${JPACKAGE_VER}"
+          git add --sparse "$MANIFEST_DIR"
+
+          if git diff --cached --quiet; then
+            echo "No changes to Winget manifest."
+            exit 0
+          fi
+
+          git commit -m "$PR_TITLE"
           git push -f origin "$BRANCH"
 
-          EXISTING_PR=$(gh pr list --repo microsoft/winget-pkgs --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --json url --jq '.[0].url' || true)
+          EXISTING_PR=$(gh pr list --repo microsoft/winget-pkgs --state open --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --json url --jq '.[0].url' || true)
           if [ -z "$EXISTING_PR" ]; then
             gh pr create \
               --repo microsoft/winget-pkgs \
               --base master \
               --head "${GITHUB_REPOSITORY_OWNER}:${BRANCH}" \
-              --title "New version: bowhero22.StayAwake version ${JPACKAGE_VER}" \
+              --title "$PR_TITLE" \
               --body "Automated submission for StayAwake ${JPACKAGE_VER} (${GITHUB_REF_NAME})."
           else
             echo "Winget PR already exists and was updated: ${EXISTING_PR}"
@@ -539,8 +616,9 @@ jobs:
 
   publish-scoop:
     needs: [build-jar, release]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && needs.build-jar.outputs.is_prerelease != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       VERSION: ${{ needs.build-jar.outputs.version }}
@@ -560,17 +638,24 @@ jobs:
           fi
 
           ZIP_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*-windows-x64.zip' | head -n 1)
+          if [ -z "$ZIP_PATH" ]; then
+            echo "Error: Windows ZIP artifact not found."
+            exit 1
+          fi
+
           ZIP_NAME=$(basename "$ZIP_PATH")
           ZIP_SHA256=$(sha256sum "$ZIP_PATH" | awk '{print $1}')
           ZIP_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP_NAME}"
           BUCKET_REPO="${GITHUB_REPOSITORY_OWNER}/scoop-bucket"
+
+          gh auth setup-git
 
           if ! gh repo view "$BUCKET_REPO" >/dev/null 2>&1; then
             gh repo create "$BUCKET_REPO" --public --add-readme --description "Scoop bucket for StayAwake"
             sleep 3
           fi
 
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${BUCKET_REPO}.git" scoop-bucket
+          git clone "https://github.com/${BUCKET_REPO}.git" scoop-bucket
           cd scoop-bucket
           mkdir -p bucket
 
@@ -598,6 +683,9 @@ jobs:
                   "64bit": {
                     url: ("https://github.com/" + $repo + "/releases/download/v$version/StayAwake-$version-windows-x64.zip")
                   }
+                },
+                hash: {
+                  url: "$baseurl/SHA256SUMS.txt"
                 }
               }
             }' > bucket/stayawake.json
@@ -614,8 +702,9 @@ jobs:
 
   publish-homebrew:
     needs: [build-jar, release]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && needs.build-jar.outputs.is_prerelease != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.GH_PAT }}
       VERSION: ${{ needs.build-jar.outputs.version }}
@@ -635,17 +724,24 @@ jobs:
           fi
 
           DMG_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*.dmg' | head -n 1)
+          if [ -z "$DMG_PATH" ]; then
+            echo "Error: macOS DMG artifact not found."
+            exit 1
+          fi
+
           DMG_NAME=$(basename "$DMG_PATH")
           DMG_SHA256=$(sha256sum "$DMG_PATH" | awk '{print $1}')
           DMG_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${DMG_NAME}"
           TAP_REPO="${GITHUB_REPOSITORY_OWNER}/homebrew-tap"
+
+          gh auth setup-git
 
           if ! gh repo view "$TAP_REPO" >/dev/null 2>&1; then
             gh repo create "$TAP_REPO" --public --add-readme --description "Homebrew tap for StayAwake"
             sleep 3
           fi
 
-          git clone "https://x-access-token:${GH_TOKEN}@github.com/${TAP_REPO}.git" homebrew-tap
+          git clone "https://github.com/${TAP_REPO}.git" homebrew-tap
           cd homebrew-tap
           mkdir -p Casks
 
@@ -659,9 +755,19 @@ jobs:
             desc "Keep your computer awake"
             homepage "https://github.com/${GITHUB_REPOSITORY}"
 
+            livecheck do
+              url :url
+              strategy :github_latest
+            end
+
             depends_on arch: :arm64
 
             app "StayAwake.app"
+
+            caveats <<~EOS
+              StayAwake is ad-hoc signed. If macOS Gatekeeper blocks it on first launch, run:
+                xattr -cr /Applications/StayAwake.app
+            EOS
           end
           EOF
 
@@ -677,8 +783,9 @@ jobs:
 
   publish-aur:
     needs: [build-jar, release]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && needs.build-jar.outputs.is_prerelease != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       VERSION: ${{ needs.build-jar.outputs.version }}
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -700,6 +807,11 @@ jobs:
           fi
 
           TAR_PATH=$(find assets -maxdepth 1 -name 'StayAwake-*-linux-x64.tar.gz' | head -n 1)
+          if [ -z "$TAR_PATH" ]; then
+            echo "Error: Linux tar.gz artifact not found."
+            exit 1
+          fi
+
           TAR_NAME=$(basename "$TAR_PATH")
           TAR_SHA256=$(sha256sum "$TAR_PATH" | awk '{print $1}')
           TAR_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${TAR_NAME}"
