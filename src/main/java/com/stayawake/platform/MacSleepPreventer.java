@@ -1,19 +1,20 @@
 package com.stayawake.platform;
 
-import com.sun.jna.Library;
-import com.sun.jna.Native;
-import com.sun.jna.NativeLong;
-import com.sun.jna.Pointer;
-import com.sun.jna.PointerType;
-import com.sun.jna.ptr.IntByReference;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
+import java.nio.charset.StandardCharsets;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.nio.charset.StandardCharsets;
-
 /**
  * macOS native implementation calling IOKit IOPMAssertionCreateWithName /
- * IOPMAssertionRelease via JNA. Holds both PreventUserIdleDisplaySleep and
+ * IOPMAssertionRelease via FFM. Holds both PreventUserIdleDisplaySleep and
  * PreventUserIdleSystemSleep assertions (equivalent to 'caffeinate -di').
  */
 public final class MacSleepPreventer implements SleepPreventer {
@@ -30,42 +31,90 @@ public final class MacSleepPreventer implements SleepPreventer {
 	private Integer displayAssertionId;
 	private Integer systemAssertionId;
 
-	public static class CFTypeRef extends PointerType {
-		public CFTypeRef() {
-			super();
+	private static final class NativeBindings {
+		private static final String CF_FRAMEWORK = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+		private static final String IOKIT_FRAMEWORK = "/System/Library/Frameworks/IOKit.framework/IOKit";
+
+		private static final MethodHandle CF_STRING_CREATE_WITH_BYTES;
+		private static final MethodHandle CF_RELEASE;
+		private static final MethodHandle IOPM_ASSERTION_CREATE_WITH_NAME;
+		private static final MethodHandle IOPM_ASSERTION_RELEASE;
+
+		static {
+			try {
+				Linker linker = Linker.nativeLinker();
+				SymbolLookup cf = SymbolLookup.libraryLookup(CF_FRAMEWORK, Arena.global());
+				SymbolLookup iokit = SymbolLookup.libraryLookup(IOKIT_FRAMEWORK, Arena.global());
+
+				CF_STRING_CREATE_WITH_BYTES = downcall(linker, cf, "CFStringCreateWithBytes",
+						FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+								ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_BYTE));
+
+				CF_RELEASE = downcall(linker, cf, "CFRelease", FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+
+				IOPM_ASSERTION_CREATE_WITH_NAME = downcall(linker, iokit, "IOPMAssertionCreateWithName",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
+								ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+
+				IOPM_ASSERTION_RELEASE = downcall(linker, iokit, "IOPMAssertionRelease",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+			} catch (IllegalArgumentException e) {
+				throw (UnsatisfiedLinkError) new UnsatisfiedLinkError("Failed to load macOS frameworks").initCause(e);
+			}
 		}
 
-		public CFTypeRef(Pointer p) {
-			super(p);
-		}
-	}
-
-	public static final class CFStringRef extends CFTypeRef {
-		public CFStringRef() {
-			super();
+		private static MethodHandle downcall(Linker linker, SymbolLookup lookup, String name,
+				FunctionDescriptor descriptor) {
+			MemorySegment symbol = lookup.find(name)
+					.orElseThrow(() -> new UnsatisfiedLinkError("Symbol not found: " + name));
+			return linker.downcallHandle(symbol, descriptor);
 		}
 
-		public CFStringRef(Pointer p) {
-			super(p);
+		static MemorySegment cfStringCreateWithBytes(MemorySegment alloc, MemorySegment bytes, long numBytes,
+				int encoding, byte isExternalRepresentation) {
+			try {
+				return (MemorySegment) CF_STRING_CREATE_WITH_BYTES.invokeExact(alloc, bytes, numBytes, encoding,
+						isExternalRepresentation);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
 		}
-	}
 
-	private interface CoreFoundationLibrary extends Library {
-		CoreFoundationLibrary INSTANCE = Native.load("CoreFoundation", CoreFoundationLibrary.class);
+		static void cfRelease(MemorySegment cf) {
+			try {
+				CF_RELEASE.invokeExact(cf);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
 
-		CFStringRef CFStringCreateWithBytes(Pointer alloc, byte[] bytes, NativeLong numBytes, int encoding,
-				byte isExternalRepresentation);
+		static int iopmAssertionCreateWithName(MemorySegment assertionType, int assertionLevel,
+				MemorySegment assertionName, MemorySegment assertionIdPtr) {
+			try {
+				return (int) IOPM_ASSERTION_CREATE_WITH_NAME.invokeExact(assertionType, assertionLevel, assertionName,
+						assertionIdPtr);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
 
-		void CFRelease(CFTypeRef cf);
-	}
+		static int iopmAssertionRelease(int assertionId) {
+			try {
+				return (int) IOPM_ASSERTION_RELEASE.invokeExact(assertionId);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
 
-	private interface IOKitLibrary extends Library {
-		IOKitLibrary INSTANCE = Native.load("IOKit", IOKitLibrary.class);
-
-		int IOPMAssertionCreateWithName(CFStringRef assertionType, int assertionLevel, CFStringRef assertionName,
-				IntByReference assertionId);
-
-		int IOPMAssertionRelease(int assertionId);
+		private static RuntimeException propagate(Throwable t) {
+			if (t instanceof RuntimeException re) {
+				return re;
+			}
+			if (t instanceof Error err) {
+				throw err;
+			}
+			return new RuntimeException(t);
+		}
 	}
 
 	@Override
@@ -116,29 +165,30 @@ public final class MacSleepPreventer implements SleepPreventer {
 	}
 
 	private int createAssertion(String assertionType, String assertionName) {
-		CFStringRef typeRef = null;
-		CFStringRef nameRef = null;
-		try {
-			typeRef = toCFString(assertionType);
-			nameRef = toCFString(assertionName);
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment typeRef = MemorySegment.NULL;
+			MemorySegment nameRef = MemorySegment.NULL;
+			try {
+				typeRef = toCFString(arena, assertionType);
+				nameRef = toCFString(arena, assertionName);
 
-			IntByReference idRef = new IntByReference();
-			int kr = IOKitLibrary.INSTANCE.IOPMAssertionCreateWithName(typeRef, K_IOPM_ASSERTION_LEVEL_ON, nameRef,
-					idRef);
-			if (kr != K_IO_RETURN_SUCCESS) {
-				throw new IllegalStateException(String
-						.format("IOPMAssertionCreateWithName failed: type=%s, ioReturn=0x%08X", assertionType, kr));
+				MemorySegment idPtr = arena.allocate(ValueLayout.JAVA_INT);
+				int kr = NativeBindings.iopmAssertionCreateWithName(typeRef, K_IOPM_ASSERTION_LEVEL_ON, nameRef, idPtr);
+				if (kr != K_IO_RETURN_SUCCESS) {
+					throw new IllegalStateException(String
+							.format("IOPMAssertionCreateWithName failed: type=%s, ioReturn=0x%08X", assertionType, kr));
+				}
+				return idPtr.get(ValueLayout.JAVA_INT, 0L);
+			} finally {
+				releaseCFType(nameRef);
+				releaseCFType(typeRef);
 			}
-			return idRef.getValue();
-		} finally {
-			releaseCFType(nameRef);
-			releaseCFType(typeRef);
 		}
 	}
 
 	private void releaseAssertionSilently(int assertionId, String assertionType) {
 		try {
-			int kr = IOKitLibrary.INSTANCE.IOPMAssertionRelease(assertionId);
+			int kr = NativeBindings.iopmAssertionRelease(assertionId);
 			if (kr == K_IO_RETURN_SUCCESS) {
 				logger.debug("macOS IOKit assertion released: type={}, assertionId={}", assertionType, assertionId);
 			} else {
@@ -150,19 +200,20 @@ public final class MacSleepPreventer implements SleepPreventer {
 		}
 	}
 
-	private static CFStringRef toCFString(String value) {
+	private static MemorySegment toCFString(Arena arena, String value) {
 		byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
-		CFStringRef ref = CoreFoundationLibrary.INSTANCE.CFStringCreateWithBytes(Pointer.NULL, utf8,
-				new NativeLong(utf8.length), K_CF_STRING_ENCODING_UTF8, (byte) 0);
-		if (ref == null || ref.getPointer() == null) {
+		MemorySegment bytesSeg = arena.allocateFrom(ValueLayout.JAVA_BYTE, utf8);
+		MemorySegment ref = NativeBindings.cfStringCreateWithBytes(MemorySegment.NULL, bytesSeg, utf8.length,
+				K_CF_STRING_ENCODING_UTF8, (byte) 0);
+		if (ref == null || ref.equals(MemorySegment.NULL)) {
 			throw new IllegalStateException("CFStringCreateWithBytes returned null for value=" + value);
 		}
 		return ref;
 	}
 
-	private static void releaseCFType(CFTypeRef ref) {
-		if (ref != null && ref.getPointer() != null) {
-			CoreFoundationLibrary.INSTANCE.CFRelease(ref);
+	private static void releaseCFType(MemorySegment ref) {
+		if (ref != null && !ref.equals(MemorySegment.NULL)) {
+			NativeBindings.cfRelease(ref);
 		}
 	}
 }

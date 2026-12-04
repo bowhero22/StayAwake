@@ -1,6 +1,13 @@
 package com.stayawake.platform;
 
 import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,8 +22,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.stayawake.Main;
-import com.sun.jna.platform.win32.Advapi32Util;
-import com.sun.jna.platform.win32.WinReg;
 
 /**
  * Registers or removes StayAwake from OS native startup mechanisms.
@@ -28,6 +33,118 @@ public final class AutoStartManager {
 	private static final String WIN_RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 	private static final String MAC_PLIST_NAME = "com.stayawake.app.plist";
 	private static final String LINUX_DESKTOP_NAME = "stayawake.desktop";
+
+	// (HKEY)(ULONG_PTR)(LONG)0x80000001 on 64-bit Windows
+	private static final MemorySegment HKEY_CURRENT_USER = MemorySegment.ofAddress(0xFFFFFFFF80000001L);
+	private static final int ERROR_SUCCESS = 0;
+	private static final int ERROR_FILE_NOT_FOUND = 2;
+	private static final int REG_OPTION_NON_VOLATILE = 0;
+	private static final int REG_SZ = 1;
+	private static final int KEY_SET_VALUE = 0x0002;
+
+	private static final class WinRegistryBindings {
+		private static final MethodHandle REG_CREATE_KEY_EX_W;
+		private static final MethodHandle REG_SET_VALUE_EX_W;
+		private static final MethodHandle REG_OPEN_KEY_EX_W;
+		private static final MethodHandle REG_DELETE_VALUE_W;
+		private static final MethodHandle REG_CLOSE_KEY;
+
+		static {
+			try {
+				Linker linker = Linker.nativeLinker();
+				SymbolLookup advapi32 = SymbolLookup.libraryLookup("advapi32", Arena.global());
+
+				REG_CREATE_KEY_EX_W = downcall(linker, advapi32, "RegCreateKeyExW",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+								ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+								ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+
+				REG_SET_VALUE_EX_W = downcall(linker, advapi32, "RegSetValueExW",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+								ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+
+				REG_OPEN_KEY_EX_W = downcall(linker, advapi32, "RegOpenKeyExW",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
+								ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+
+				REG_DELETE_VALUE_W = downcall(linker, advapi32, "RegDeleteValueW",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+
+				REG_CLOSE_KEY = downcall(linker, advapi32, "RegCloseKey",
+						FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
+			} catch (IllegalArgumentException e) {
+				throw (UnsatisfiedLinkError) new UnsatisfiedLinkError("Failed to load advapi32").initCause(e);
+			}
+		}
+
+		private static MethodHandle downcall(Linker linker, SymbolLookup lookup, String name,
+				FunctionDescriptor descriptor) {
+			MemorySegment symbol = lookup.find(name)
+					.orElseThrow(() -> new UnsatisfiedLinkError("Symbol not found: " + name));
+			return linker.downcallHandle(symbol, descriptor);
+		}
+
+		static int regCreateKeyExW(MemorySegment hKey, MemorySegment subKey, int reserved, MemorySegment lpClass,
+				int dwOptions, int samDesired, MemorySegment lpSecurityAttributes, MemorySegment phkResult,
+				MemorySegment lpdwDisposition) {
+			try {
+				return (int) REG_CREATE_KEY_EX_W.invokeExact(hKey, subKey, reserved, lpClass, dwOptions, samDesired,
+						lpSecurityAttributes, phkResult, lpdwDisposition);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
+
+		static int regSetValueExW(MemorySegment hKey, MemorySegment valueName, int reserved, int dwType,
+				MemorySegment lpData, int cbData) {
+			try {
+				return (int) REG_SET_VALUE_EX_W.invokeExact(hKey, valueName, reserved, dwType, lpData, cbData);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
+
+		static int regOpenKeyExW(MemorySegment hKey, MemorySegment subKey, int ulOptions, int samDesired,
+				MemorySegment phkResult) {
+			try {
+				return (int) REG_OPEN_KEY_EX_W.invokeExact(hKey, subKey, ulOptions, samDesired, phkResult);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
+
+		static int regDeleteValueW(MemorySegment hKey, MemorySegment valueName) {
+			try {
+				return (int) REG_DELETE_VALUE_W.invokeExact(hKey, valueName);
+			} catch (Throwable t) {
+				throw propagate(t);
+			}
+		}
+
+		static void regCloseKey(MemorySegment hKey) {
+			if (hKey == null || hKey.equals(MemorySegment.NULL)) {
+				return;
+			}
+			try {
+				int status = (int) REG_CLOSE_KEY.invokeExact(hKey);
+				if (status != ERROR_SUCCESS) {
+					logger.debug("RegCloseKey returned non-zero status: errorCode={}", status);
+				}
+			} catch (Throwable t) {
+				logger.debug("RegCloseKey failed", t);
+			}
+		}
+
+		private static RuntimeException propagate(Throwable t) {
+			if (t instanceof RuntimeException re) {
+				return re;
+			}
+			if (t instanceof Error err) {
+				throw err;
+			}
+			return new RuntimeException(t);
+		}
+	}
 
 	public boolean setAutoStart(boolean enable) {
 		OSDetector os = OSDetector.current();
@@ -41,8 +158,8 @@ public final class AutoStartManager {
 				yield false;
 			}
 			};
-		} catch (Exception e) {
-			logger.error("AutoStart update failed: os={}, enable={}", os, enable, e);
+		} catch (Throwable t) {
+			logger.error("AutoStart update failed: os={}, enable={}", os, enable, t);
 			return false;
 		}
 	}
@@ -54,15 +171,70 @@ public final class AutoStartManager {
 				return false;
 			}
 			String command = String.join(" ", args.stream().map(a -> "\"" + a + "\"").toList());
-			Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, WIN_RUN_KEY, APP_ID, command);
+			try (Arena arena = Arena.ofConfined()) {
+				MemorySegment subKeySeg = arena.allocateFrom(WIN_RUN_KEY, StandardCharsets.UTF_16LE);
+				MemorySegment phkResult = arena.allocate(ValueLayout.ADDRESS);
+
+				int openStatus = WinRegistryBindings.regCreateKeyExW(HKEY_CURRENT_USER, subKeySeg, 0,
+						MemorySegment.NULL, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, MemorySegment.NULL, phkResult,
+						MemorySegment.NULL);
+				if (openStatus != ERROR_SUCCESS) {
+					logger.error("Windows RegCreateKeyExW failed: key={}, errorCode={}", WIN_RUN_KEY, openStatus);
+					return false;
+				}
+
+				MemorySegment hKey = phkResult.get(ValueLayout.ADDRESS, 0L);
+				try {
+					MemorySegment valueNameSeg = arena.allocateFrom(APP_ID, StandardCharsets.UTF_16LE);
+					MemorySegment dataSeg = arena.allocateFrom(command, StandardCharsets.UTF_16LE);
+
+					int setStatus = WinRegistryBindings.regSetValueExW(hKey, valueNameSeg, 0, REG_SZ, dataSeg,
+							Math.toIntExact(dataSeg.byteSize()));
+					if (setStatus != ERROR_SUCCESS) {
+						logger.error("Windows RegSetValueExW failed: key={}, valueName={}, errorCode={}", WIN_RUN_KEY,
+								APP_ID, setStatus);
+						return false;
+					}
+				} finally {
+					WinRegistryBindings.regCloseKey(hKey);
+				}
+			}
 			logger.info("Windows autostart registered: key={}, command={}", WIN_RUN_KEY, command);
-		} else {
-			if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, WIN_RUN_KEY, APP_ID)) {
-				Advapi32Util.registryDeleteValue(WinReg.HKEY_CURRENT_USER, WIN_RUN_KEY, APP_ID);
-				logger.info("Windows autostart removed: key={}", WIN_RUN_KEY);
+			return true;
+		}
+
+		try (Arena arena = Arena.ofConfined()) {
+			MemorySegment subKeySeg = arena.allocateFrom(WIN_RUN_KEY, StandardCharsets.UTF_16LE);
+			MemorySegment phkResult = arena.allocate(ValueLayout.ADDRESS);
+
+			int openStatus = WinRegistryBindings.regOpenKeyExW(HKEY_CURRENT_USER, subKeySeg, 0, KEY_SET_VALUE,
+					phkResult);
+			if (openStatus == ERROR_FILE_NOT_FOUND) {
+				return true;
+			}
+			if (openStatus != ERROR_SUCCESS) {
+				logger.error("Windows RegOpenKeyExW failed: key={}, errorCode={}", WIN_RUN_KEY, openStatus);
+				return false;
+			}
+
+			MemorySegment hKey = phkResult.get(ValueLayout.ADDRESS, 0L);
+			try {
+				MemorySegment valueNameSeg = arena.allocateFrom(APP_ID, StandardCharsets.UTF_16LE);
+				int delStatus = WinRegistryBindings.regDeleteValueW(hKey, valueNameSeg);
+				if (delStatus == ERROR_SUCCESS) {
+					logger.info("Windows autostart removed: key={}", WIN_RUN_KEY);
+					return true;
+				}
+				if (delStatus == ERROR_FILE_NOT_FOUND) {
+					return true;
+				}
+				logger.error("Windows RegDeleteValueW failed: key={}, valueName={}, errorCode={}", WIN_RUN_KEY, APP_ID,
+						delStatus);
+				return false;
+			} finally {
+				WinRegistryBindings.regCloseKey(hKey);
 			}
 		}
-		return true;
 	}
 
 	private boolean configureMac(boolean enable) throws IOException {

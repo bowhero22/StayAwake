@@ -6,11 +6,11 @@ plugins {
 }
 
 group = "com.stayawake"
-version = "1.0.1"
+version = "1.1.0"
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
+        languageVersion.set(JavaLanguageVersion.of(25))
     }
 }
 
@@ -21,8 +21,6 @@ repositories {
 dependencies {
     implementation("io.reactivex.rxjava3:rxjava:3.1.10")
     implementation("com.formdev:flatlaf:3.5.4")
-    implementation("net.java.dev.jna:jna:5.15.0")
-    implementation("net.java.dev.jna:jna-platform:5.15.0")
     implementation("com.github.kwhat:jnativehook:2.2.2")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.18.2")
     implementation("org.slf4j:slf4j-api:2.0.16")
@@ -34,14 +32,17 @@ dependencies {
 
 application {
     mainClass.set("com.stayawake.Main")
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
+    options.release.set(25)
 }
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.shadowJar {
