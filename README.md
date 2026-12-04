@@ -4,7 +4,7 @@
 
 ![Build](https://img.shields.io/badge/build-passing-2EA44F?style=flat-square)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4?style=flat-square)
-![Java](https://img.shields.io/badge/Java-21%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
+![Java](https://img.shields.io/badge/Java-25%2B-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-2EA44F?style=flat-square)
 
 **StayAwake** is a system tray utility for **Windows**, **macOS**, and **Linux** that prevents unwanted display shutdowns and system sleep—complete with countdown timers, process exit monitoring, battery safeguards, and global hotkeys.
@@ -74,7 +74,7 @@ Existing sleep-prevention utilities tend to force a trade-off between operating 
 
 ### How It Works (Under the Hood)
 
-StayAwake prioritizes official operating-system power management APIs rather than relying on cursor macros:
+StayAwake calls official operating-system power management APIs directly via Java 25's Foreign Function & Memory (FFM) API rather than relying on cursor macros:
 
 | Operating System | Primary Native Mechanism | Automatic Fallback |
 | :--- | :--- | :--- |
@@ -148,7 +148,7 @@ All native distributions (package managers, installers, and portable archives) i
 | **Windows** | `x64` | **Winget** / **Scoop** | `StayAwake-<version>.msi` | `StayAwake-<version>-windows-x64.zip` |
 | **macOS** | Apple Silicon (`arm64`) | **Homebrew Cask** | `StayAwake-<version>.dmg` | `StayAwake-<version>-macos-arm64.zip` |
 | **Linux** | `x64` (`amd64`) | **AUR** (`stayawake-bin`) | `stayawake_<version>-1_amd64.deb`<br>`stayawake-<version>-1.x86_64.rpm` | `StayAwake-<version>-linux-x64.tar.gz` |
-| **Other** | Intel Mac / Linux `arm64` / Any | — | — | `StayAwake-<version>-all.jar` *(Requires Java 21+)* |
+| **Other** | Intel Mac / Linux `arm64` / Any | — | — | `StayAwake-<version>-all.jar` *(Requires Java 25+)* |
 
 All direct download files are available on the **[GitHub Releases](../../releases/latest)** page.
 
@@ -165,7 +165,7 @@ winget install bowhero22.StayAwake
 **2. Scoop:**
 
 ```powershell
-scoop bucket add bowhero22 https://github.com/bowhero22/scoop-bucket
+scoop bucket add bowhero22 [https://github.com/bowhero22/scoop-bucket](https://github.com/bowhero22/scoop-bucket)
 scoop install bowhero22/stayawake
 ```
 
@@ -244,8 +244,8 @@ Use `StayAwake-<version>-all.jar` from [GitHub Releases](../../releases/latest) 
 
 #### 1. Java Runtime Requirements
 
-- Requires **Java 21 or later** with desktop GUI (`java.desktop` / AWT / Swing) support.
-- **Note:** Headless JRE builds (such as `openjdk-21-jre-headless` on Linux) do not include `SystemTray` support and cannot run StayAwake.
+- Requires **Java 25 or later** with desktop GUI (`java.desktop` / AWT / Swing) support.
+- **Note:** Headless JRE builds (such as `openjdk-25-jre-headless` on Linux) do not include `SystemTray` support and cannot run StayAwake.
 
 Verify your Java version:
 
@@ -274,6 +274,8 @@ Double-clicking `StayAwake-<version>-all.jar` in Windows File Explorer also uses
 ---
 
 ### Building from Source (Optional)
+
+Requires **JDK 25** (or a Gradle daemon running on JDK 21+ with a JDK 25 toolchain):
 
 ```bash
 ./gradlew clean test shadowJar
@@ -441,7 +443,7 @@ sudo dnf install gnome-shell-extension-appindicator
 sudo pacman -S gnome-shell-extension-appindicator
 ```
 
-*(If running the standalone Fat JAR instead of a native package, also ensure a full desktop JRE is installed: `openjdk-21-jre` on Debian/Ubuntu, `java-21-openjdk` on Fedora, or `jre21-openjdk` on Arch Linux.)*
+*(If running the standalone Fat JAR instead of a native package, also ensure a full desktop JRE is installed: `openjdk-25-jre` on Debian/Ubuntu, `java-25-openjdk` on Fedora, or `jre25-openjdk` on Arch Linux.)*
 
 After installing the extension:
 
@@ -497,4 +499,4 @@ If you move or rename the application directory or JAR file later (or switch bet
 ## License & Third-Party Notices
 
 - **Project License:** StayAwake is licensed under the [MIT License](LICENSE).
-- **Third-Party Libraries:** This project bundles open-source libraries including FlatLaf, RxJava 3, JNA, JNativeHook, Jackson, SLF4J, and Logback. Full copyright notices and license details are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) and bundled inside `META-INF/THIRD-PARTY-LICENSES.txt` within the packaged JAR.
+- **Third-Party Libraries:** This project bundles open-source libraries including FlatLaf, RxJava 3, JNativeHook, Jackson, SLF4J, and Logback. Full copyright notices and license details are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) and bundled inside `META-INF/THIRD-PARTY-LICENSES.txt` within the packaged JAR.

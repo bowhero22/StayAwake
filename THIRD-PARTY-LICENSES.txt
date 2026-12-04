@@ -8,23 +8,19 @@ StayAwake bundles the following third-party open-source libraries:
    Copyright (c) 2016-present, RxJava Contributors
    License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 
-3. Java Native Access - JNA (https://github.com/java-native-access/jna)
-   Copyright (c) 2007-2024 Timothy Wall and Contributors
-   License: Apache License 2.0 / LGPL 2.1+ (https://www.apache.org/licenses/LICENSE-2.0)
-
-4. JNativeHook (https://github.com/kwhat/jnativehook)
+3. JNativeHook (https://github.com/kwhat/jnativehook)
    Copyright (c) 2006-2022 Alexander Barker
    License: GNU Lesser General Public License v3.0 (https://www.gnu.org/licenses/lgpl-3.0.html)
    Source code and build scripts for StayAwake are publicly available on GitHub so users may relink or replace this library.
 
-5. Jackson Databind (https://github.com/FasterXML/jackson-databind)
+4. Jackson Databind (https://github.com/FasterXML/jackson-databind)
    Copyright (c) FasterXML, LLC
    License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
 
-6. SLF4J API (https://www.slf4j.org/)
+5. SLF4J API (https://www.slf4j.org/)
    Copyright (c) 2004-2024 QOS.ch Sarl (Switzerland)
    License: MIT License (https://opensource.org/licenses/MIT)
 
-7. Logback Classic (https://logback.qos.ch/)
+6. Logback Classic (https://logback.qos.ch/)
    Copyright (c) 1999-2024, QOS.ch
    License: Eclipse Public License v1.0 / GNU Lesser General Public License v2.1 (https://www.eclipse.org/legal/epl-v10.html)
