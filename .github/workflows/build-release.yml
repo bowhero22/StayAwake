@@ -40,10 +40,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 25
+      - name: Set up JDK 21 (Gradle) & JDK 25 (Toolchain)
         uses: actions/setup-java@v4
         with:
-          java-version: '25'
+          java-version: |
+            25
+            21
           distribution: 'temurin'
 
       - name: Setup Gradle
